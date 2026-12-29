@@ -149,12 +149,41 @@ bool show_login_form(const string&in default_user, string&out out_user, string&o
 	return false;
 }
 
+bool valid_game_host(const string&in host) {
+	string h = host.lower();
+	if (h.length() == 0 || h.length() > 80 || h == "example.com" || h.ends_with(".example.com")) return false;
+	string[]@ labels = split_keep_empty(h, ".");
+	bool numeric = true;
+	for (uint i = 0; i < labels.length(); i++) {
+		string label = labels[i];
+		if (label.length() == 0 || label.length() > 63 || label.starts_with("-") || label.ends_with("-")) return false;
+		for (uint j = 0; j < label.length(); j++) {
+			string c = label.substr(j, 1);
+			if (c < "0" || c > "9") numeric = false;
+			if (c != "-" && (c < "a" || c > "z") && (c < "0" || c > "9")) return false;
+		}
+	}
+	if (numeric) {
+		if (labels.length() != 4) return false;
+		for (uint i = 0; i < labels.length(); i++) {
+			if (labels[i].length() > 3 || parse_int(labels[i]) > 255) return false;
+		}
+	}
+	return true;
+}
+
+uint16 game_server_port(const string&in raw) {
+	// safe_int clamps, so keep out-of-range values outside the valid interval.
+	int p = safe_int(raw.trim_whitespace(), 0, 65536, 0);
+	return p >= 1024 && p <= 65535 ? uint16(p) : uint16(0);
+}
+
 bool show_custom_server_form(string&inout host, uint16&inout port, ui_pump_fn@ pump = null) {
 	audio_form f;
 	f.create_window("Custom Server", false, true);
-	int f_host = f.create_input_box("Server Host or IP Address", host, "", 80);
+	int f_host = f.create_input_box("Server hostname or IPv4 address", host, "", 80);
 	int f_port = f.create_input_box("Port number, default " + DEFAULT_PORT, "" + port, "", 6);
-	int f_ok = f.create_button("Save and Connect", true, false);
+	int f_ok = f.create_button("Connect", true, false);
 	int f_cancel = f.create_button("Cancel", false, true);
 	f.focus(f_host);
 
@@ -167,11 +196,18 @@ bool show_custom_server_form(string&inout host, uint16&inout port, ui_pump_fn@ p
 			return false;
 		}
 		if (f.is_pressed(f_ok)) {
-			string h = strip_control_chars(f.get_text(f_host), 80);
-			int p = safe_int(f.get_text(f_port).trim_whitespace(), 1024, 65535, -1);
-			if (h.length() == 0 || p < 1024) {
+			string h = f.get_text(f_host).trim_whitespace();
+			uint16 p = game_server_port(f.get_text(f_port));
+			if (!valid_game_host(h)) {
 				g_audio.play_ui_cue("error.ogg", 0.8f);
-				say("Please enter a valid host and a port between 1024 and 65535.", true);
+				f.focus(f_host);
+				say("Enter the game server hostname or IPv4 address without a URL or port. Press Tab for the port.", true);
+				continue;
+			}
+			if (p == 0) {
+				g_audio.play_ui_cue("error.ogg", 0.8f);
+				f.focus(f_port);
+				say("Enter a port between 1024 and 65535.", true);
 				continue;
 			}
 			g_audio.play_ui_cue("menu_select.ogg", 0.8f);

@@ -346,12 +346,17 @@ class NetClient {
 		return false;
 	}
 
-	bool start_connect(const string&in target_host, uint16 target_port, ClientProfile@ prof, uint timeout_ms = 5000) {
+	bool start_connect(const string&in target_host, uint16 target_port, ClientProfile@ prof, uint timeout_ms = 5000, bool remember_server = false) {
 		disconnect_clean();
 		reset_session_state();
 		@profile = @prof;
 		host = target_host.trim_whitespace();
 		port = target_port;
+		if (host.length() == 0 || host.lower() == "wildlands.example.com") {
+			disconnect_reason = "No public server is configured. Choose Play Offline or enter a server address.";
+			state = CONN_DISCONNECTED;
+			return false;
+		}
 
 		@net = network();
 		net.receive_timeout_event = true;
@@ -379,7 +384,14 @@ class NetClient {
 			disconnect_clean();
 			return false;
 		}
-		return state == CONN_WAIT_AUTH || state == CONN_READY;
+		if (state != CONN_WAIT_AUTH && state != CONN_READY) return false;
+		// Remember only an explicitly chosen address that answered the game handshake.
+		if (remember_server && @profile != null) {
+			profile.custom_host = host;
+			profile.custom_port = port;
+			if (!profile.save_settings()) say("Connected, but could not save the server address.", true);
+		}
+		return true;
 	}
 
 	void disconnect_clean() {

@@ -10,7 +10,13 @@ Wildlands is a keyboard-controlled 3D survival audio game.
 
 Press **F11** for help. Use **Escape** and **Save and Return to Main Menu** to leave the world. The game saves every ten seconds and when you leave. Choose **Play Offline** again to resume. On Windows the default save folder is `%APPDATA%\WildlandsStudio\WildlandsOnline\offline`.
 
-Use `Wildlands.exe --offline` to skip the main menu. For multiplayer, **Connect** uses the configured server. To reach a specific running server, use `Wildlands.exe --connect-now --host 127.0.0.1 --port 7100` with its address and port.
+Use `Wildlands.exe --offline` to skip the main menu.
+
+## Join a multiplayer server
+
+This build has no public server address. Choose **Connect** and then **Enter Server Address** to join a running Wildlands server. Enter the hostname or IPv4 address supplied by a trusted server operator, press **Tab** to check the port (default `7100`), then press **Enter**. The game remembers the address after the server responds.
+
+You can also run `Wildlands.exe --connect-now --host 127.0.0.1 --port 7100` for a dedicated server running on your own computer. Replace the address and port to join another host. For single-player, choose **Play Offline**.
 
 ## Build from source
 

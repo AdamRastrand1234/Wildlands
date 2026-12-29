@@ -56,9 +56,30 @@ void client_ui_pump() {
 	}
 }
 
-bool handle_auth_flow(const string&in host, uint16 port, bool force_account_dialog = false) {
+string choose_connection(string&inout host, uint16&inout port) {
+	if (host.length() > 0) return "connect";
+	menu choices;
+	init_std_menu(choices, "No public server is configured. Play offline or enter a server address from a host you trust.");
+	choices.add_item("Play Offline", "offline");
+	choices.add_item("Enter Server Address", "custom");
+	choices.add_item("Back", "back");
+	while (choices.monitor()) {
+		wait(5);
+		g_audio.tick_menu_audio();
+	}
+	if (choices.selected_item_id == "offline") return "offline";
+	if (choices.selected_item_id != "custom") return "back";
+
+	host = g_profile.custom_host;
+	port = g_profile.custom_port;
+	// Older profiles contain a loopback default even if the player never set a host.
+	if (!valid_game_host(host) || (host == LOCAL_SERVER_HOST && port == DEFAULT_PORT)) host = "";
+	return show_custom_server_form(host, port) ? "custom" : "back";
+}
+
+bool handle_auth_flow(const string&in host, uint16 port, bool force_account_dialog = false, bool remember_server = false) {
 	say("Connecting to " + host + " port " + port + "...", true);
-	if (!g_net.start_connect(host, port, g_profile, 5000)) {
+	if (!g_net.start_connect(host, port, g_profile, 5000, remember_server)) {
 		g_audio.play_ui_cue("error.ogg", 0.9f);
 		string msg = g_net.disconnect_reason.length() > 0 ? g_net.disconnect_reason : "Could not reach server.";
 		say(msg, true);
@@ -466,7 +487,7 @@ void main() {
 	}
 
 	g_audio.set_menu_music(true);
-	string selected_connect_host = MAIN_SERVER_HOST;
+	string selected_connect_host = g_cli_host.length() > 0 ? g_cli_host : MAIN_SERVER_HOST;
 
 	bool launch_offline = g_cli_offline;
 	while (true) {
@@ -491,7 +512,7 @@ void main() {
 				if (key_pressed(KEY_F1)) {
 					selected_connect_host = MAIN_SERVER_HOST;
 					g_audio.play_ui_cue("ui/menu_move.ogg", 0.7f);
-					say("Main server", true);
+					say(MAIN_SERVER_HOST.length() > 0 ? "Main server" : "No public server is configured.", true);
 				} else if (key_pressed(KEY_F2)) {
 					selected_connect_host = LOCAL_SERVER_HOST;
 					g_audio.play_ui_cue("ui/menu_move.ogg", 0.7f);
@@ -509,6 +530,9 @@ void main() {
 			while (qt.elapsed < 450) { wait(5); g_audio.tick_menu_audio(); }
 			break;
 		}
+		string target_host = selected_connect_host;
+		uint16 target_port = g_cli_port;
+		if (sel == "connect") sel = choose_connection(target_host, target_port);
 		if (sel == "offline") {
 			say("Loading offline world.", true);
 			if (g_net.start_offline(g_profile)) {
@@ -521,9 +545,8 @@ void main() {
 			}
 			g_net.disconnect_clean();
 			g_audio.set_menu_music(true);
-		} else if (sel == "connect") {
-			string target_host = SCRIPT_COMPILED ? MAIN_SERVER_HOST : selected_connect_host;
-			if (handle_auth_flow(target_host, DEFAULT_PORT)) run_world_session();
+		} else if (sel == "connect" || sel == "custom") {
+			if (handle_auth_flow(target_host, target_port, false, sel == "custom")) run_world_session();
 			g_net.disconnect_clean();
 			g_audio.set_menu_music(true);
 		} else if (sel == "settings") {

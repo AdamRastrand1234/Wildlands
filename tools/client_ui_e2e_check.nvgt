@@ -50,9 +50,18 @@ void main() {
 	buffers_init();
 
 	NetClient nc;
+	assert_true(!valid_game_host("wildlands.example.com") && !valid_game_host("") && !valid_game_host("https://server/"), "Reject placeholder, empty host and web URL");
+	assert_true(valid_game_host("localhost") && valid_game_host(host) && !valid_game_host("192.168.1.999"), "Accept hostnames and valid IPv4 addresses");
+	assert_true(game_server_port("7100") == 7100 && game_server_port("0") == 0 && game_server_port("65536") == 0 && game_server_port("abc") == 0, "Validate port without clamping");
+	assert_true(!nc.start_connect("wildlands.example.com", port, prof, 5000, true) && @nc.net == null, "Skip DNS and ENet for the placeholder");
+	assert_true(!file_exists(prof.settings_path()), "Do not remember a failed target");
 	println("[Client E2E] 1. Connecting to production server on port " + port + "...");
-	assert_true(nc.start_connect(host, port, prof, 5000), "Client connected and received WELCOME");
+	assert_true(nc.start_connect(host, port, prof, 5000, true), "Client connected and received WELCOME");
 	assert_true(nc.state == CONN_WAIT_AUTH, "Client reached CONN_WAIT_AUTH");
+	ClientProfile saved;
+	saved.dir_override = prof_dir;
+	saved.load();
+	assert_true(saved.custom_host == host && saved.custom_port == port, "Remember the working address and port");
 
 	// Guest mode MUST fail cleanly when server lacks --allow-guests
 	assert_true(!nc.auth_as_guest(3000), "Guest login rejected when disabled");
