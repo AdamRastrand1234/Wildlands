@@ -7,4 +7,5 @@ client/banks/*.dat binary
 server/data/*.dat* export-ignore
 server/data/devs.txt export-ignore
 server/logs export-ignore
+server/maps/*.bak export-ignore
 tools/_audio_cache export-ignore
