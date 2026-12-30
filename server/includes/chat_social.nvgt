@@ -243,7 +243,7 @@ void social_handle_packet(ServerCtx@ ctx, PlayerSession@ ps, string[]@ p, uint64
 	if (op == "block") {
 		ps.account.add_block(tlow);
 		PlayerSession@ other = ctx.find_session_by_name(target_raw);
-		if (@other != null && @other.survivor != null) other.survivor.follows = "";
+		if (@other != null && @other.survivor != null) other.survivor.follow("");
 		for (int i = int(ctx.conversations.length()) - 1; i >= 0; i--)
 			if (ctx.conversations[uint(i)].speaker.lower() == tlow) ctx.conversations.remove_at(uint(i));
 		ctx.accounts.dirty = true;
@@ -283,7 +283,7 @@ void social_handle_packet(ServerCtx@ ctx, PlayerSession@ ps, string[]@ p, uint64
 		dest.duel_invite_from = ps.name;
 		dest.duel_invite_until = now_ms + 30000;
 		if (@dest.survivor != null) {
-			dest.survivor.follows = "";
+			dest.survivor.follow("");
 			dest.survivor.next_strike = now_ms + 3500;
 			social_handle_packet(ctx, dest, {"SOCIAL", "duel_acc", ps.name}, now_ms);
 			return;

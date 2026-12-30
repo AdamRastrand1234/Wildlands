@@ -5,7 +5,8 @@
 void expedition_sync(ServerCtx@ ctx, PlayerSession@ ps) {
 	if (@ps == null || @ps.account == null || @ps.survivor != null) return;
 	AccountRecord@ a = ps.account;
-	ctx.send_control(ps, pkt_build("EXP_STATE", {"" + a.journal, "" + a.coins, "" + a.fish_caught, "" + a.pk_wins}));
+	int helped = @a.local != null ? a.local.favours : 0;
+	ctx.send_control(ps, pkt_build("EXP_STATE", {"" + a.journal, "" + a.coins, "" + a.fish_caught, "" + a.pk_wins, "" + helped}));
 }
 
 void journal_award(ServerCtx@ ctx, PlayerSession@ ps, int flag) {
@@ -118,7 +119,7 @@ void expedition_trade(ServerCtx@ ctx, PlayerSession@ ps, const string&in side, c
 	ctx.send_inv(ps);
 	expedition_sync(ctx, ps);
 	ctx.send_sfx_to(ps, "self", "world/coins.ogg", ps.x, ps.y, ps.z, 0.8);
-	ctx.send_speech(ps, MBUF_GAME, false, (side == "buy" ? "Bought " : "Sold ") + qty + " " + def.name + " for " + total + " coins. Balance " + a.coins + ".");
+	ctx.send_speech(ps, MBUF_GAME, false, (side == "buy" ? "Bought " : "Sold ") + qty + " " + def.name + " for " + total + (total == 1 ? " coin." : " coins.") + " Balance " + a.coins + ".");
 }
 
 void expedition_give(ServerCtx@ ctx, PlayerSession@ ps, const string&in target, const string&in id, int qty, uint64 now) {
@@ -153,6 +154,45 @@ void expedition_give(ServerCtx@ ctx, PlayerSession@ ps, const string&in target, 
 	}
 	ctx.send_inv(ps);
 	ctx.broadcast_sfx_3d(mi.slug, "actors", "world/trade.ogg", ps.x, ps.y, ps.z, 0.6, 8);
+}
+
+// A delivery requires a specific, explicit command. Ordinary gifts and
+// conversation never spend the player's items to complete a request.
+void deliver_favour(ServerCtx@ ctx, PlayerSession@ ps, const string&in name) {
+	if (!ctx.offline || @ps.account == null || @ps.account.local == null || @ps.arena != null) return;
+	PlayerSession@ bot = ctx.find_session_by_name(name);
+	if (@bot == null || @bot.survivor == null || @bot.arena != null) return;
+	int idx = favour_people.find(bot.name);
+	if (idx < 0) return;
+	uint i = uint(idx);
+	AccountRecord@ a = ps.account;
+	bool sv = ctx.swedish_chat;
+	if ((a.local.favours & (1 << i)) != 0) {
+		ctx.send_speech(ps, MBUF_SOCIAL, false, bot.name + ". " + (sv ? favour_thanks_sv[i] : favour_thanks[i]));
+		return;
+	}
+	if (a.has_blocked(bot.name.lower()) || ps.duel_opponent != "" || bot.current_map != ps.current_map ||
+		get_3d_distance(ps.x, ps.y, ps.z, bot.x, bot.y, bot.z) > 3.0 ||
+		ctx.player_map(ps).map.segment_occluded(ps.x, ps.y, ps.z + 1, bot.x, bot.y, bot.z + 1)) {
+		ctx.send_speech(ps, MBUF_SOCIAL, true, "Meet " + bot.name + " within three steps and finish combat first.");
+		return;
+	}
+	if (!ps.remove_item(favour_goods[i], favour_qty[i])) {
+		ctx.send_speech(ps, MBUF_SOCIAL, false, bot.name + ". " + (sv ? favour_requests_sv[i] : favour_requests[i]));
+		return;
+	}
+	a.local.favours |= 1 << i;
+	int completed = count_favours(a.local.favours);
+	int reward = favour_pay[i] + (completed == int(favour_people.length()) ? 35 : 0);
+	a.coins = clampi(a.coins + reward, 0, 1000000);
+	ctx.accounts.dirty = true;
+	ctx.send_inv(ps);
+	expedition_sync(ctx, ps);
+	ctx.send_sfx_to(ps, "self", "world/coins.ogg", ps.x, ps.y, ps.z, 0.8);
+	string result = bot.name + ". " + (sv ? favour_thanks_sv[i] : favour_thanks[i]);
+	result += sv ? " Du fick " + reward + " mynt. " + completed + " av 8 uppdrag klara." :
+		" Earned " + reward + " coins. " + completed + " of 8 requests complete.";
+	ctx.send_speech(ps, MBUF_SOCIAL, true, result);
 }
 
 void fish_reset(PlayerSession@ ps) {
@@ -234,7 +274,8 @@ void expedition_packet(ServerCtx@ ctx, PlayerSession@ ps, string[]@ p, uint64 no
 		ctx.send_speech(ps, MBUF_GAME, false, "Leave the arena first.");
 		return;
 	}
-	if (op == "travel") expedition_travel(ctx, ps, field(p, 2, ""), now);
+	if (op == "deliver") deliver_favour(ctx, ps, field(p, 2, ""));
+	else if (op == "travel") expedition_travel(ctx, ps, field(p, 2, ""), now);
 	else if (op == "trade") expedition_trade(ctx, ps, field(p, 2, ""), field(p, 3, ""), safe_int(field(p, 4, ""), 0, 999, 0), now);
 	else if (op == "give") expedition_give(ctx, ps, field(p, 2, ""), field(p, 3, ""), safe_int(field(p, 4, ""), 0, 999, 0), now);
 }

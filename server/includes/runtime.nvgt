@@ -1,5 +1,6 @@
 // Shared world, protocol handlers and simulation for ENet and in-process games.
 #include "admin_dev.nvgt"
+#include "continuity.nvgt"
 #include "offline_chat.nvgt"
 
 bool load_all_server_maps(ServerCtx@ ctx, string&out err) {
@@ -66,6 +67,7 @@ void complete_login(ServerCtx@ ctx, PlayerSession@ ps, AccountRecord@ acc, const
 	for (uint i = 0; i < ctx.sessions.length(); i++) {
 		PlayerSession@ old = ctx.sessions[i];
 		if (@old != @ps && old.authed && old.name.lower() == acc.name_lower) {
+			world_end_duel(ctx, old, "Duel over. " + old.name + " reconnected.");
 			ctx_sync_session_account(ctx, old, int64(TIME_STAMP), now_ms);
 			if (old.peer_id != 0) {
 				ctx.send_control(old, pkt_3("REFUSE", "duplicate_login", wire_escape("You signed in from another location.")));
@@ -84,7 +86,14 @@ void complete_login(ServerCtx@ ctx, PlayerSession@ ps, AccountRecord@ acc, const
 	ps.rank = eff_rank;
 
 	MapInstance@ mi = ctx.find_map(acc.current_map);
-	if (@mi == null) @mi = ctx.default_map();
+	if (@mi == null || is_pk_map(mi.slug)) {
+		@mi = ctx.default_map();
+		if (mi.map.spawns.length() > 0) {
+			acc.last_x = mi.map.spawns[0].x;
+			acc.last_y = mi.map.spawns[0].y;
+			acc.last_z = mi.map.spawns[0].z;
+		}
+	}
 	ps.current_map = mi.slug;
 	ps.builder_edit_map = mi.slug;
 
@@ -466,8 +475,7 @@ void step_server_world(ServerCtx@ ctx, uint64 tick_start, int64 now_sec) {
 	for (uint i = 0; i < ctx.sessions.length(); i++) {
 		PlayerSession@ actor = ctx.sessions[i];
 		if (actor.duel_until_ms != 0 && tick_start >= actor.duel_until_ms) {
-			actor.duel_opponent = "";
-			actor.duel_until_ms = 0;
+			world_end_duel(ctx, actor, "Duel time expired.");
 			ctx.send_speech(actor, MBUF_GAME, false, "Duel time expired.");
 		}
 		if (@actor.survivor != null && @human != null) {
@@ -505,11 +513,11 @@ void step_server_world(ServerCtx@ ctx, uint64 tick_start, int64 now_sec) {
 }
 
 void ctx_save_playtime(PlayerSession@ ps, uint64 now_ms) {
-	if (@ps == null || @ps.account == null || ps.last_playtime_ms == 0) return;
+	if (@ps == null || @ps.account == null || ps.last_playtime_ms == 0 || now_ms <= ps.last_playtime_ms) return;
 	uint64 sec = (now_ms - ps.last_playtime_ms) / 1000;
 	if (sec > 0) {
 		ps.account.playtime_sec += sec;
-		ps.last_playtime_ms = now_ms;
+		ps.last_playtime_ms += sec * 1000;
 	}
 }
 
@@ -521,6 +529,7 @@ void ctx_sync_session_account(ServerCtx@ ctx, PlayerSession@ ps, int64 now_sec, 
 	ps.account.last_z = @ps.arena != null ? ps.arena.z : ps.z;
 	ps.account.last_seen_epoch = now_sec;
 	if (now_ms > 0) ctx_save_playtime(ps, now_ms);
+	if (ctx.offline && @ps.account.local != null) save_offline_condition(ctx, ps, now_ms);
 	ps.sync_inv_to_account();
 	ctx.accounts.dirty = true;
 }

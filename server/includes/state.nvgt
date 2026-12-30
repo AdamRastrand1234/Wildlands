@@ -26,10 +26,25 @@ class ArenaVisit {
 	int arrows = 12;
 }
 
+class Footprint {
+	double x, y, z;
+	Footprint(double px, double py, double pz) { x = px; y = py; z = pz; }
+}
+
 class SurvivorMind {
 	string role, home, task = "at camp";
 	double home_x, home_y, goal_x, goal_y;
-	string follows, guide;
+	string follows;
+	Footprint@[] footprints;
+	uint64 next_aid = 0;
+	void follow(const string&in name) {
+		follows = name;
+		footprints.resize(0);
+		route.resize(0);
+		resource = -1;
+		next_goal = 0;
+		pause_until = 0;
+	}
 	int resource = -1;
 	int personality = 0;
 	uint64 next_think = 0, next_goal = 0, pause_until = 0, next_strike = 0;

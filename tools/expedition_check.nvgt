@@ -96,6 +96,17 @@ void check_social() {
 	PlayerSession@ guide = ctx.find_session_by_name("Mira");
 	advance(6500);
 	expect(guide.survivor.follows == hero.name && get_2d_distance(hero.x, hero.y, guide.x, guide.y) < 3, "Companion comes to player");
+	send_ooc_line(client, "Mira, kan jag hjälpa dig?");
+	advance(2900);
+	expect(last_line(BUF_OOC).find("två vass") >= 0, "Request in OOC");
+	int coins = client.coins;
+	send("EXP|deliver|Mira");
+	expect(client.coins == coins && client.favours == 0, "Cannot deliver missing supplies");
+	send("EXP|trade|buy|reeds|2");
+	send("EXP|deliver|Mira");
+	expect(client.favours == 1 && client.coins == coins - 4 + favour_pay[0] && client.count_inv("reeds") == 0, "Deliver and collect reward");
+	send("EXP|deliver|Mira");
+	expect(client.coins == coins - 4 + favour_pay[0], "One reward per survivor");
 	chat_dispatch_line(client, "/stay Mira");
 	expect(guide.survivor.follows == "", "Companion dismissed");
 	ctx.next_conversation = now;
@@ -195,7 +206,22 @@ void walk_trail(bool back) {
 	expect(now < deadline, "Reach trail stop " + active);
 }
 
+void expect_companion(const string&in place) {
+	PlayerSession@ guide = ctx.find_session_by_name("Mira");
+	advance(3000);
+	expect(guide.current_map == hero.current_map && get_3d_distance(guide.x, guide.y, guide.z, hero.x, hero.y, hero.z) <= 3,
+		"Mira reached " + place + " on " + hero.current_map + " (" + guide.x + ", " + guide.y + ", " + guide.z
+		+ " vs " + hero.x + ", " + hero.y + ", " + hero.z + " with " + guide.survivor.footprints.length() + " steps pending)");
+}
+
 void check_trails() {
+	send("SOCIAL|follow|Mira");
+	PlayerSession@ guide = ctx.find_session_by_name("Mira");
+	int wraps = guide.count_item("reed_wrap");
+	hero.hp = 34;
+	advance(8000);
+	expect(wraps > 0 && guide.count_item("reed_wrap") == wraps - 1 && hero.hp >= 52, "Companion uses one dressing");
+	hero.hp = 100;
 	for (uint i = 1; i <= 5; i++) {
 		travel(outpost_ids[i]);
 		// Isolate geometry and guidance from random wildlife damage.
@@ -203,6 +229,7 @@ void check_trails() {
 		mi.mobs.resize(0);
 		mi.map.animal_spawns.resize(0);
 		walk_trail(false);
+		expect_companion("signal");
 		send("ACT|interact");
 		expect((client.journal & (1 << (i - 1))) != 0, "Restore " + task_names[i - 1]);
 		int balance = client.coins;
@@ -214,12 +241,41 @@ void check_trails() {
 			expect(hero.current_map == mi.slug, "No travel from outside safe zone");
 		}
 		walk_trail(true);
+		expect_companion("outpost");
 		expect(at_outpost(ctx, hero), "Find the return route");
 		println("PASS on foot, outbound and return, " + mi.slug);
 	}
 	expect((client.journal & TASK_RELAY) != 0, "Five signals unlock the final reward");
 	travel("skywatch_citadel");
 	travel("wildlands_valley");
+	expect_companion("camp");
+	send("SOCIAL|stay|Mira");
+}
+
+void check_duels() {
+	PlayerSession@ guide = ctx.find_session_by_name("Mira");
+	PlayerSession@ third = ctx.find_session_by_name("Otis");
+	expect(!combat_can_pvp(ctx, hero, guide, now), "Friendly before duel");
+	chat_dispatch_line(client, "/duel Mira");
+	advance(300);
+	expect(combat_can_pvp(ctx, hero, guide, now) && combat_can_pvp(ctx, guide, hero, now), "Bot accepts challenge");
+	send("SOCIAL|duel_ask|Otis");
+	expect(!combat_can_pvp(ctx, hero, third, now) && hero.duel_opponent == guide.name, "No overlapping duels");
+	send("PK|join|" + arena_ids[0]);
+	expect(@hero.arena == null, "No arena escape in duel");
+	MapInstance@ mi = ctx.player_map(hero);
+	expect(!world_transfer_player_map(ctx, hero, ctx.find_map(arena_ids[0]), 8, 8, 0, 0), "No teleport into PK");
+	world_transfer_player_map(ctx, guide, mi, hero.x + 1, hero.y, hero.z, 270);
+	expect(hero.duel_until_ms == 0 && guide.duel_until_ms == 0, "Both released on transfer");
+	send("SOCIAL|duel_ask|Mira");
+	guide.hp = 1;
+	hero.active_hand = 0;
+	hero.facing = 90;
+	int score = hero.account.kills_pvp;
+	send("ACT|attack");
+	expect(hero.account.kills_pvp == score + 1 && guide.hp == 100 && hero.duel_opponent == "" && guide.duel_opponent == "",
+		"Melee hit wins duel and respawns guide");
+	println("PASS duel consent, interruptions and melee victory");
 }
 
 void check_arenas() {
@@ -275,6 +331,11 @@ void check_arenas() {
 		expect(client.left_hand_id == hand && client.count_inv("cooked_fish") == qty, "Restore inventory");
 	}
 	advance(3000);
+	send("SOCIAL|follow|Mira");
+	hero.facing = 226;
+	hero.hp = 63; hero.thirst = 52; hero.warmth = 72;
+	ctx.cycle_sec = 955; ctx.is_raining = true;
+	ctx.next_weather_ms = now + 80000;
 	send("PK|join|dune_watch");
 	advance(220);
 	expect(@hero.arena != null, "Re-enter arena");
@@ -290,6 +351,10 @@ void check_arenas() {
 	advance(250);
 	expect(hero.current_map == "wildlands_valley" && @hero.arena == null, "Resume outside arena");
 	expect(client.journal == flags && client.coins == coins && client.pk_wins == 1 && client.fish_caught >= 1, "Saved progression");
+	expect(client.favours == 1, "Request progress persisted");
+	expect(client.my_hp == 63 && client.my_thirst == 52 && client.my_warmth == 72 && client.my_facing == 226, "Restore condition at camp");
+	expect(ctx.cycle_sec >= 955 && ctx.cycle_sec <= 958 && ctx.is_raining && ctx.is_night, "Clock and rain persisted");
+	expect(ctx.find_session_by_name("Mira").survivor.follows == hero.name, "Travelling companion persisted");
 	expect(client.count_inv("cooked_fish") == qty && client.left_hand_id == hand, "Arena loadout never saved");
 	println("PASS arena exit, progression and safe recovery after closing in a match");
 }
@@ -312,6 +377,7 @@ void main() {
 	check_social();
 	check_survival();
 	check_trails();
+	check_duels();
 	check_arenas();
 	client.disconnect_clean();
 	@ctx = null;

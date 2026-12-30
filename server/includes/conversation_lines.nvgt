@@ -55,6 +55,14 @@ string conversation_answer(ServerCtx@ ctx, PlayerSession@ human, PlayerSession@ 
 	uint voice = uint(b.personality) % 4;
 	if (topic == "follow" || topic == "stay") return companion_order(ctx, bot, human, topic == "follow", sv);
 	if (topic == "share") return share_with_player(ctx, bot, human, sv, now);
+	if (topic == "favour") {
+		int i = favour_people.find(bot.name);
+		if (i < 0) return sv ? "Jag håller mig till PK. Fråga någon ute i lägren, till exempel Mira." : "I stick to PK. Try a camp survivor like Mira.";
+		if (@human.account.local != null && (human.account.local.favours & (1 << i)) != 0)
+			return sv ? favour_thanks_sv[uint(i)] : favour_thanks[uint(i)];
+		if (more) return (sv ? "Vi möts i " : "Meet me in ") + place + (sv ? ". Du lämnar sakerna via F7 och Requests." : ". Hand it in under Requests on F7.");
+		return (sv ? favour_requests_sv[uint(i)] : favour_requests[uint(i)]) + " " + favour_pay[uint(i)] + (sv ? " mynt. F7, Requests." : " coins. F7, Requests.");
+	}
 	if (topic == "location") {
 		if (human.current_map != bot.current_map) return (sv ? "Jag är i " : "I'm at ") + place + ".";
 		return zone + ", " + talk_direction(human, bot.x, bot.y, sv) + (sv ? " från dig." : " from you.");

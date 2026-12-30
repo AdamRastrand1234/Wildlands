@@ -45,14 +45,8 @@ void combat_damage_player(ServerCtx@ ctx, PlayerSession@ victim, int dmg, const 
 	} else {
 		ctx.broadcast_speech_map(mslug, MBUF_GAME, false, victim.name + " was killed by " + attacker_name + ".");
 	}
-	if (victim.duel_opponent.length() > 0) {
-		PlayerSession@ opp = ctx.find_session_by_name(victim.duel_opponent);
-		if (@opp != null) {
-			opp.duel_opponent = "";
-			opp.duel_until_ms = 0;
-			ctx.send_speech(opp, MBUF_GAME, true, "You won the duel against " + victim.name + ".");
-		}
-	}
+	if (attacker_is_player && victim.duel_opponent == attacker_name)
+		world_end_duel(ctx, victim, "You won the duel against " + victim.name + ".");
 	ctx.send_speech(victim, MBUF_GAME, true, attacker_name + " killed you.");
 	world_respawn_player(ctx, victim);
 }
@@ -65,8 +59,9 @@ bool combat_can_pvp(ServerCtx@ ctx, PlayerSession@ a, PlayerSession@ b, uint64 n
 		return @mi != null && mi.map.pvp_enabled && arena_member(a, mi) && arena_member(b, mi)
 			&& mi.round_end > now_ms && a.arena.protected_until_ms <= now_ms && b.arena.protected_until_ms <= now_ms;
 	}
-	if (a.duel_opponent.lower() == b.name.lower() && b.duel_opponent.lower() == a.name.lower()
-		&& now_ms < a.duel_until_ms && now_ms < b.duel_until_ms) return true;
+	if (now_ms < a.duel_until_ms || now_ms < b.duel_until_ms)
+		return a.duel_opponent == b.name && b.duel_opponent == a.name
+			&& now_ms < a.duel_until_ms && now_ms < b.duel_until_ms;
 	// Travelling companions are allies except during a mutually accepted duel.
 	if (@a.survivor != null || @b.survivor != null) return false;
 	if (@mi == null || !mi.map.pvp_enabled) return false;

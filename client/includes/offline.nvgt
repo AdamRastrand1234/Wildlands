@@ -47,6 +47,7 @@ class OfflineGame {
 			acc.token_hash = "";
 		}
 		acc.rank = RANK_PLAYER;
+		if (@acc.local == null) @acc.local = LocalCondition();
 		ctx.accounts.dev_names.resize(0);
 		player.peer_id = 1;
 		player.ip = "offline";
@@ -55,6 +56,7 @@ class OfflineGame {
 		handle_control_packet(ctx, player, pkt_parse(pkt_3("HELLO", "" + PROTO_VERSION, GAME_VERSION)), 0, int64(TIME_STAMP));
 		complete_login(ctx, player, acc, "", 1);
 		populate_survivors(ctx);
+		restore_offline_condition(ctx, player);
 		ctx.next_autosave_ms = 10000;
 		return ctx.accounts.save(err);
 	}

@@ -214,6 +214,54 @@ void run_bot_options(ClientProfile@ prof, NetClient@ nc) {
 	}
 }
 
+void run_requests(NetClient@ nc, const string&in selected = "") {
+	if (@nc.offline == null || is_pk_map(nc.current_map_slug)) return;
+	string target = selected;
+	if (target == "") {
+		menu m;
+		init_std_menu(m, "Requests. " + count_favours(nc.favours) + " of 8 complete. Help all eight survivors for 35 bonus coins.");
+		for (uint i = 0; i < favour_people.length(); i++) {
+			PlayerSession@ person = nc.offline.ctx.find_session_by_name(favour_people[i]);
+			if (@person == null) continue;
+			string location = nc.offline.ctx.player_map(person).map.name;
+			string state = (nc.favours & (1 << i)) != 0 ? "done" : (nc.count_inv(favour_goods[i]) >= favour_qty[i] ? "ready to deliver" : "open");
+			m.add_item(person.name + ", " + location + ", " + state + ". " + favour_qty[i] + " " + find_item(favour_goods[i]).name, person.name);
+		}
+		m.add_item("Back", "__back");
+		target = choose_field_item(m, nc);
+	}
+	int idx = favour_people.find(target);
+	if (idx < 0 || @nc.offline == null) return;
+	uint i = uint(idx);
+	PlayerSession@ person = nc.offline.ctx.find_session_by_name(target);
+	if (@person == null) return;
+	bool sv = nc.offline.ctx.swedish_chat;
+	if ((nc.favours & (1 << i)) != 0) { say(target + ". " + (sv ? favour_thanks_sv[i] : favour_thanks[i]), true); return; }
+	menu action;
+	string text = sv ? favour_requests_sv[i] : favour_requests[i];
+	init_std_menu(action, target + ". " + text);
+	string item = find_item(favour_goods[i]).name;
+	int have = nc.count_inv(favour_goods[i]);
+	action.add_item("Request. " + favour_qty[i] + " " + item + ". You have " + have + ". Reward " + favour_pay[i] + " coins.", "request");
+	if (have >= favour_qty[i]) action.add_item("Hand over " + favour_qty[i] + " " + item + " to " + target, "deliver");
+	if (person.current_map == nc.current_map_slug) {
+		action.add_item("Track " + target + " if nearby", "track");
+		action.add_item("Ask " + target + " to come over and follow", "follow");
+	}
+	action.add_item("Ask where to meet", "where");
+	action.add_item("Back", "__back");
+	string id = choose_field_item(action, nc);
+	if (id == "request") { add_buffer(BUF_SOCIAL, text); say(text, true); }
+	if (id == "deliver") nc.send_control(pkt_3("EXP", "deliver", target));
+	if (id == "follow") nc.send_control(pkt_3("SOCIAL", "follow", target));
+	if (id == "where") nc.send_chat_pkt(pkt_4("CHAT", "pm", target, sv ? "Var är du?" : "Where are you?"));
+	if (id == "track") {
+		TrackerTarget@ rt = g_tracker.find_by_id(nc, "ent:p" + person.peer_id, TRACKER_MAX_DIST);
+		if (@rt != null) { g_tracker.set_target(nc, rt); g_tracker.read_tracked(nc); }
+		else say(target + " is out of range. Try asking them to follow you.", true);
+	}
+}
+
 void run_expeditions(NetClient@ nc, ClientProfile@ prof) {
 	if (!nc.expeditions) { say("This server does not offer expeditions. M still opens local landmarks.", true); return; }
 	if (is_pk_map(nc.current_map_slug)) { run_pk_menu(nc); return; }
@@ -223,6 +271,7 @@ void run_expeditions(NetClient@ nc, ClientProfile@ prof) {
 	m.add_item("PK arenas", "pk");
 	m.add_item("Travel between outposts", "travel");
 	m.add_item("Landmarks and signal trails", "map");
+	if (@nc.offline != null) m.add_item("Requests from survivors. " + count_favours(nc.favours) + " of 8 complete", "requests");
 	if (!nc.is_guest) {
 		m.add_item("Field journal", "journal");
 		m.add_item("Buy supplies, " + nc.coins + " coins", "buy");
@@ -233,6 +282,7 @@ void run_expeditions(NetClient@ nc, ClientProfile@ prof) {
 	m.add_item("Back", "__back");
 	string id = choose_field_item(m, nc);
 	if (id == "map") run_landmarks(nc);
+	if (id == "requests") run_requests(nc);
 	if (id == "journal") run_journal_menu(nc);
 	if (id == "bots") run_bot_options(prof, nc);
 	if (id == "ooc") run_modal_chat_input(nc, "", true);

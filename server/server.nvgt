@@ -125,6 +125,7 @@ void main() {
 				PlayerSession@ ps = g_srv.find_session_by_peer(ev.peer_id);
 				if (@ps != null) {
 					g_srv.logger.log("NET", "Peer " + ev.peer_id + " (" + ps.name + ") disconnected (" + (ev.type == event_disconnect_timeout ? "timeout" : "closed") + ")");
+					world_end_duel(g_srv, ps, "Duel over. " + ps.name + " disconnected.");
 					if (ps.authed && !ps.is_guest && ev.type == event_disconnect_timeout) {
 						ps.peer_id = 0;
 						ps.input_mask = 0;

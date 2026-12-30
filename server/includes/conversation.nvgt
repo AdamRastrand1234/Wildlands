@@ -16,6 +16,7 @@ bool mentions(const string&in line, const string[]@ words) {
 }
 
 string talk_topic(const string&in words) {
+	if (mentions(words, {"can i help", "need anything", "any work", "request", "favour", "favor", "errand", "job", "behover du", "kan jag hjalpa", "tjanst", "arende", "jobb", "har du ett uppdrag", "har du nagot uppdrag"})) return "favour";
 	if (mentions(words, {"stop following", "stay here", "wait here", "sluta folja", "stanna har", "stanna", "vanta har"})) return "stay";
 	if (mentions(words, {"follow me", "come with me", "join me", "folj mig", "hang med", "folj med"})) return "follow";
 	if (mentions(words, {"where are you", "where r u", "var ar du", "vart ar du", "var finns du", "position"})) return "location";
@@ -83,7 +84,7 @@ PlayerSession@ conversation_voice(ServerCtx@ ctx, PlayerSession@ human, const st
 		PlayerSession@ named = ctx.find_session_by_name(target);
 		return survivor_available(human, named, scope) ? named : null;
 	}
-	bool nearby = topic == "follow" || topic == "stay" || topic == "share";
+	bool nearby = topic == "follow" || topic == "stay" || topic == "share" || topic == "favour";
 	bool recent = now < ctx.last_topic_time + 75000;
 	PlayerSession@ best;
 	int highest = -10000;
@@ -143,17 +144,15 @@ string share_with_player(ServerCtx@ ctx, PlayerSession@ bot, PlayerSession@ huma
 string companion_order(ServerCtx@ ctx, PlayerSession@ bot, PlayerSession@ human, bool follow, bool sv) {
 	if (@bot.arena != null || @human.arena != null) return sv ? "Jag håller mig till arenan under matchen." : "Staying in the arena for this match.";
 	if (!follow) {
-		bot.survivor.follows = "";
-		bot.survivor.next_goal = 0;
+		bot.survivor.follow("");
 		bot.input_mask = 0;
 		return sv ? "Okej, jag går tillbaka till mina rundor." : "All right, back to my rounds.";
 	}
 	if (bot.current_map != human.current_map) return (sv ? "Vi behöver vara på samma karta. Jag är i " : "Meet me on my map first. I'm in ") + ctx.player_map(bot).map.name + ".";
 	for (uint i = 0; i < ctx.sessions.length(); i++) {
 		SurvivorMind@ b = ctx.sessions[i].survivor;
-		if (@b != null && b.follows == human.name) b.follows = "";
+		if (@b != null && b.follows == human.name) b.follow("");
 	}
-	bot.survivor.follows = human.name;
-	bot.survivor.route.resize(0);
+	bot.survivor.follow(human.name);
 	return sv ? "Jag följer dig. Säg stanna när du vill gå själv." : "I'll follow you. Say stay here to send me back.";
 }

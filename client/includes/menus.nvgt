@@ -189,6 +189,7 @@ void run_player_action_submenu(NetClient@ nc, ClientProfile@ prof, const string&
 	pm.add_item("Inspect Player Profile", "profile");
 	if (!is_pk_map(nc.current_map_slug) && target != nc.my_name) {
 		if (@nc.offline != null) {
+			if (favour_people.find(target) >= 0) pm.add_item("Request from " + target, "request");
 			pm.add_item("Ask to follow and help", "follow");
 			pm.add_item("Stop following", "stay");
 		}
@@ -209,6 +210,7 @@ void run_player_action_submenu(NetClient@ nc, ClientProfile@ prof, const string&
 	}
 	string act = pm.selected_item_id;
 	if (act.length() == 0 || act == "__back") return;
+	if (act == "request") { run_requests(nc, target); return; }
 	if (act == "give") { run_give_menu(nc, target); return; }
 	if (act == "pm") {
 		string msg;

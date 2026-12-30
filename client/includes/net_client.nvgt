@@ -188,7 +188,7 @@ class NetClient {
 	bool ping_announce_pending = false;
 
 	string last_pm_sender = "";
-	int journal = 0, coins = 0, fish_caught = 0, pk_wins = 0;
+	int journal = 0, coins = 0, fish_caught = 0, pk_wins = 0, favours = 0;
 	uint expedition_seq = 0;
 	bool expeditions = false;
 	string[] chat_history, ooc_history;
@@ -292,7 +292,7 @@ class NetClient {
 		last_pm_sender = "";
 		chat_history.resize(0); ooc_history.resize(0);
 		expeditions = false;
-		journal = 0; coins = 0; fish_caught = 0; pk_wins = 0; expedition_seq = 0;
+		journal = 0; coins = 0; fish_caught = 0; pk_wins = 0; favours = 0; expedition_seq = 0;
 		map_builder_active = false;
 		bm_noclip = false;
 		b_mark_set = false;
@@ -711,6 +711,7 @@ class NetClient {
 			coins = safe_int(field(p, 2, "0"), 0, 1000000, 0);
 			fish_caught = safe_int(field(p, 3, "0"), 0, 1000000, 0);
 			pk_wins = safe_int(field(p, 4, "0"), 0, 1000000, 0);
+			favours = safe_int(field(p, 5, "0"), 0, 255, 0);
 			expedition_seq++;
 			return;
 		}

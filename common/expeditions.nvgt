@@ -1,6 +1,7 @@
 // Playable destinations, outpost prices and field journal objectives.
 // Server and client share the catalogue. Only the server grants progress.
 #include "items.nvgt"
+#include "favours.nvgt"
 
 const int PK_LIMIT = 5;
 const uint64 PK_DURATION = 240000;

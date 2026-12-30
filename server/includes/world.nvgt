@@ -141,6 +141,20 @@ void world_spawn_drop(ServerCtx@ ctx, MapInstance@ mi, const string&in item_id, 
 	mi.drops.insert_last(d);
 }
 
+// End both sides of a duel when the participants can no longer meet.
+void world_end_duel(ServerCtx@ ctx, PlayerSession@ ps, const string&in reason = "") {
+	ps.duel_invite_from = "";
+	ps.duel_invite_until = 0;
+	if (ps.duel_opponent == "") return;
+	PlayerSession@ other = ctx.find_session_by_name(ps.duel_opponent);
+	ps.duel_opponent = "";
+	ps.duel_until_ms = 0;
+	if (@other == null || other.duel_opponent != ps.name) return;
+	other.duel_opponent = "";
+	other.duel_until_ms = 0;
+	if (reason != "") ctx.send_speech(other, MBUF_GAME, true, reason);
+}
+
 void world_respawn_player(ServerCtx@ ctx, PlayerSession@ ps) {
 	fish_reset(ps);
 	ps.input_mask = 0;
@@ -166,8 +180,7 @@ void world_respawn_player(ServerCtx@ ctx, PlayerSession@ ps) {
 	ps.thirst = 80;
 	ps.stamina = 100;
 	ps.warmth = 90;
-	ps.duel_opponent = "";
-	ps.duel_until_ms = 0;
+	world_end_duel(ctx, ps, "Duel over. " + ps.name + " respawned.");
 	if (@mi != null) {
 		ctx.broadcast_sfx_3d(mi.slug, "world", "combat/respawn.ogg", ps.x, ps.y, ps.z, 0.85, 20.0);
 		ctx.send_speech(ps, MBUF_GAME, true, "Respawned at " + mi.map.zone_name_at(ps.x, ps.y, ps.z) + " in " + mi.map.name + ".");
@@ -187,7 +200,11 @@ void world_kill_env(ServerCtx@ ctx, PlayerSession@ victim, const string&in cause
 
 bool world_transfer_player_map(ServerCtx@ ctx, PlayerSession@ ps, MapInstance@ dest, double dx, double dy, double dz, int dfac, const string&in travel_sfx = "world/portal_travel.ogg", bool is_portal = false) {
 	if (@ps == null || @dest == null) return false;
-	if (@ps.arena != null && !is_pk_map(dest.slug)) return false;
+	if ((@ps.arena != null) != is_pk_map(dest.slug) ||
+		(is_pk_map(ps.current_map) && @ps.arena != null && dest.slug != ps.current_map)) {
+		ctx.send_speech(ps, MBUF_GAME, false, "Use the PK menu to join or leave a match.");
+		return false;
+	}
 	string old_map = ps.current_map;
 	fish_reset(ps);
 	ps.input_mask = 0;
@@ -206,8 +223,7 @@ bool world_transfer_player_map(ServerCtx@ ctx, PlayerSession@ ps, MapInstance@ d
 	ps.fall_start_z = ps.z;
 	ps.fall_air_sfx_sent = false;
 	ps.last_zone = "";
-	ps.duel_opponent = "";
-	ps.duel_until_ms = 0;
+	world_end_duel(ctx, ps, "Duel over. " + ps.name + " travelled away.");
 
 	if (@ps.account != null && @ps.arena == null) {
 		ps.account.current_map = dest.slug;
@@ -217,6 +233,7 @@ bool world_transfer_player_map(ServerCtx@ ctx, PlayerSession@ ps, MapInstance@ d
 		ctx.accounts.dirty = true;
 	}
 
+	if (@ps.survivor != null) return true;
 	if (old_map != dest.slug) {
 		ctx.send_control(ps, pkt_build("MAP_TRANSFER", {
 			wire_escape(dest.slug), wire_escape(dest.map.name),
