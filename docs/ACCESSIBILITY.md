@@ -27,7 +27,3 @@ Five recordings were sampled using selected video frames and automatic transcrip
 - [Chris Wright, Part 3](https://www.youtube.com/watch?v=8gokHMTgypc&t=270s) covered destination selection, exploration and commerce.
 
 The material reviewed was a selection of public guides and play sessions. Some individual guide pages were inaccessible. The menus, recipes, locations and dialogue described here are specific to Wildlands. The supplied sound library is documented in [Audio and packaging](AUDIO.md).
-
-## Repeatable checks
-
-The test suite runs menu input through the game engine’s own event queue, using an isolated profile and a virtual display. It checks which item was selected and whether the action had the intended effect. The field simulation also checks the direction of a wall, the drop from the lookout, a mapped hazard, two competing loot drops and the timing of the net. These checks complement playtesting with a screen reader and headphones.

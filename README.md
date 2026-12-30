@@ -47,4 +47,4 @@ The bundled server supports OOC, trading, item transfers, travel, the journal, d
 
 ## Build from source
 
-Use NVGT `0.90.0-dev`. From PowerShell in the repository root, run `.\tools\run_checks.ps1 -Nvgt 'C:\nvgt\nvgt.exe'` to compile the client and server, copy the client to `Wildlands.exe`, and exercise offline and network play. Set `-Nvgt` to your compiler path. [Architecture and tests](docs/ARCHITECTURE.md)
+The source is in `client`, `server` and `common`. In PowerShell, run `.\tools\build_windows.ps1 -Nvgt 'C:\nvgt\nvgt.exe'` from the repository root with NVGT 0.90.0-dev. Adjust `-Nvgt` to point to your compiler. The script builds the client and server and updates `Wildlands.exe`. See [Building and packaging on Windows](docs/ARCHITECTURE.md#building-and-packaging-on-windows).

@@ -9,3 +9,9 @@
 /tools/tools/
 /tools/__pycache__/
 /_tmp_*/
+/tools/_audio_cache/
+/client/banks/*.dat.partial
+/server/logs/
+/server/data/*.dat.bak
+/server/maps/*.bak
+.DS_Store

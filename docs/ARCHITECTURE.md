@@ -7,7 +7,7 @@ Both modes use the world loader, packet handlers, simulation and snapshots in `s
 - The dedicated server in `server/server.nvgt` loads `server/maps`, `ACCOUNTS_V3`, world objects, reports, announcements and the host’s developer list.
 - The client in `client/client.nvgt` combines spatial audio, a six-category tracker, map trails, seven message channels, the map builder and the staff panel.
 
-On Windows, run `nvgt -c client/client.nvgt` and copy the resulting executable to `Wildlands.exe` in the project root. If NVGT produces `client/client.zip`, extract the executable first. The same game also runs from `client/client.exe`. The full test script `tools/run_checks.ps1` builds both binaries, creates the root executable and tests offline startup before launching a dedicated server. Use `-Nvgt` to specify a compiler outside `C:\nvgt`.
+The same client runs from `Wildlands.exe` in the project root and from `client/client.exe`. See [Playing Wildlands by ear](ACCESSIBILITY.md) for the design references.
 
 ## 2. Authority & World Simulation
 - **Multi-Map Simulation (`30 Hz` Tick, `15 Hz` Snapshots)**:
@@ -48,18 +48,15 @@ On Windows, run `nvgt -c client/client.nvgt` and copy the resulting executable t
 - `wayfinding.nvgt` uses the ordinary survivor movement and collision simulation. A guided walk is local and temporary. The client tracks the leader once, then lets the player override the target. An expired, blocked or interrupted walk releases the guide.
 - `chat_tools.nvgt` separates editing, incoming review and completion. The server synchronizes the account's block list. The private and public conversation rules work entirely in English and use the saved character's inventory and position.
 
-## Verification on Windows
+## Building and packaging on Windows
 
-Run the following from the repository root with NVGT 0.90.0-dev and no other server using the test ports 7198 and 7199.
-
-`field_check.nvgt` exercises gathering, delivery, orientation, equipment and survival with a controlled clock. `menu_input_check.nvgt` sends key events into NVGT with virtual SDL video and audio drivers. It checks the resulting inventory, hand state, tracker and bot order. See [Playing Wildlands by ear](ACCESSIBILITY.md) for the design references.
+Install NVGT 0.90.0-dev and run these commands from the repository root. Change the compiler path if needed.
 
 ```powershell
-.\tools\run_checks.ps1 -Nvgt 'C:\nvgt\nvgt.exe'
+.\tools\build_windows.ps1 -Nvgt 'C:\nvgt\nvgt.exe'
+.\tools\package_windows.ps1
 ```
 
-The script compiles both programs, extracts NVGT archives when needed and updates `Wildlands.exe`. It runs the shared simulation, profile, map and sound checks, visits all five trails in both directions, plays arena rounds, simulates a failed save and reconnects real clients to a restarted localhost server. The game smoke tests use isolated profiles. `--verify-pack` during a smoke test also requires the distributed library and streams sample recordings. See [audio tests](AUDIO.md) for a complete decoder pass.
+The build script compiles `server/server.nvgt` and `client/client.nvgt`, extracts the executables when NVGT produces ZIP files and copies the client to `Wildlands.exe`. The [sound banks](AUDIO.md) are ready to use.
 
-The additional command `nvgt tools/expedition_check.nvgt -- --rounds` plays nine full offline rounds across all arenas and skill settings. The test player navigates by client tracker positions and uses normal input packets. The check compares defeat totals and scores, and checks for a clean return to camp.
-
-To create a portable game-only ZIP, run `.\tools\package_windows.ps1` after the checks pass. The script writes `dist/Wildlands-Windows.zip`, extracts the archive into a temporary directory, compares each file with the build and verifies that a fresh offline game starts and saves. Pass `-Name AnotherName.zip` to keep multiple builds. The standard GitHub archive contains the source tree as well as the playable game.
+The optional packaging script writes `dist/Wildlands-Windows.zip` and compares its contents with the game files. Use `-Name AnotherName.zip` to choose a different output file. The portable ZIP contains the playable game, the server and documentation. Download the repository from GitHub for the source code and build tools.

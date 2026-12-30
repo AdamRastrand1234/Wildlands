@@ -36,7 +36,4 @@ The distributed banks are ready to use. To package another authorised folder, us
 ```powershell
 nvgt tools/build_sound_pack.nvgt -- "D:\Audio\sounds" "D:\Build\banks" --banks
 nvgt tools/build_sound_pack.nvgt -- "D:\Audio\sounds" "D:\Build\banks" --banks --verify
-nvgt tools/sound_pack_check.nvgt -- --full --scan
 ```
-
-The last command checks the installed game collection. It verifies both sound sources, sorted unique names, cue resolution, step variants and menu bindings, then opens every recording with the game decoder. `--full` alone skips the full decoder scan. The game opens only the sounds it needs during normal play.
