@@ -4,6 +4,7 @@
 #include "speech.nvgt"
 #include "profile.nvgt"
 #include "sound_pool.nvgt"
+#include "sound_library.nvgt"
 #include "../../common/compass.nvgt"
 #include "../../common/map.nvgt"
 
@@ -24,12 +25,25 @@ bool g_audio_silent = false;
 void resolve_sound_root() {
 	if (directory_exists("sounds/ui")) g_sound_root = "sounds/";
 	else if (directory_exists("client/sounds/ui")) g_sound_root = "client/sounds/";
+	else if (directory_exists("../client/sounds/ui")) g_sound_root = "../client/sounds/";
 	else g_sound_root = "sounds/";
 }
 
 string sfx_path(const string&in rel) {
 	if (rel.starts_with(g_sound_root)) return rel;
 	return g_sound_root + rel;
+}
+
+string resolve_cue(const string&in cue, pack_file@&out source) {
+	@source = null;
+	string library_name = g_library.choose(cue);
+	if (library_name != "") {
+		@source = g_library.source_for(library_name);
+		return library_name;
+	}
+	if (cue == "" || cue.find("..") >= 0 || cue.find("\\") >= 0 || cue.find(":") >= 0 || cue.starts_with("/")) return "";
+	string full = sfx_path(stock_cue(cue));
+	return file_exists(full) ? full : "";
 }
 
 class AudioEngine {
@@ -74,6 +88,7 @@ class AudioEngine {
 		g_audio_silent = headless_silent;
 		g_speech_silent = headless_silent;
 		resolve_sound_root();
+		g_library.open(prof.use_sound_pack);
 		cached_layer_pct = {100, 85, 95, 85, 85, 65, 45};
 
 		if (g_audio_silent) {
@@ -114,6 +129,7 @@ class AudioEngine {
 
 	void apply_profile(ClientProfile@ prof) {
 		if (@prof == null) return;
+		g_library.enabled = prof.use_sound_pack;
 		cached_layer_pct = prof.layer_pct;
 		g_duck_enabled = prof.speech_ducking;
 		apply_speech_prefs(prof.use_sr, prof.tts_rate, prof.layer_pct[LAYER_SPEECH], prof.tts_voice_name);
@@ -143,9 +159,10 @@ class AudioEngine {
 		if (g_audio_silent) return;
 		string r = rel;
 		if (r.find("/") < 0) r = "ui/" + r;
-		string full = sfx_path(r);
-		if (!file_exists(full)) return;
-		sound_play(full, vector(FLOAT_MAX, FLOAT_MAX, FLOAT_MAX), linear_to_db(clampf(vol_scale, 0.0f, 1.0f)), 0.0f, 100.0f, mix_self);
+		pack_file@ source;
+		string full = resolve_cue(r, source);
+		if (full == "") return;
+		sound_play(full, vector(FLOAT_MAX, FLOAT_MAX, FLOAT_MAX), linear_to_db(clampf(vol_scale, 0.0f, 1.0f)), 0.0f, 100.0f, mix_self, source);
 	}
 
 	void preview_layer_sample(int layer, ClientProfile@ prof) {
@@ -178,20 +195,11 @@ class AudioEngine {
 
 	void play_local_footstep(const string&in surface, bool landing = false) {
 		if (g_audio_silent) return;
-		string rel = "steps/grass_1.ogg";
-		int v = random(1, 3);
-		if (landing) rel = "steps/land_soft.ogg";
-		else if (surface == "dirt") rel = "steps/dirt_" + v + ".ogg";
-		else if (surface == "stone") rel = "steps/stone_" + v + ".ogg";
-		else if (surface == "wood") rel = "steps/wood_" + v + ".ogg";
-		else if (surface == "sand") rel = "steps/sand_" + v + ".ogg";
-		else if (surface == "water") rel = "steps/water_" + v + ".ogg";
-		else if (surface == "carpet") rel = "steps/carpet_" + v + ".ogg";
-		else rel = "steps/grass_" + v + ".ogg";
-
-		string full = sfx_path(rel);
-		if (!file_exists(full)) return;
-		sound_play(full, vector(FLOAT_MAX, FLOAT_MAX, FLOAT_MAX), linear_to_db(0.75f), 0.0f, 100.0f, @mix_steps != null ? mix_steps : mix_self);
+		pack_file@ source;
+		string rel = landing ? "steps/land_soft.ogg" : "steps/" + surface + "_" + random(1, 3) + ".ogg";
+		string full = resolve_cue(rel, source);
+		if (full == "") full = resolve_cue("steps/grass_1.ogg", source);
+		if (full != "") sound_play(full, vector(FLOAT_MAX, FLOAT_MAX, FLOAT_MAX), linear_to_db(0.75f), 0.0f, 100.0f, @mix_steps != null ? mix_steps : mix_self, source);
 	}
 
 	void set_zone_reverb(const string&in preset_in) {
@@ -219,8 +227,9 @@ class AudioEngine {
 
 	int play_world_sfx(const string&in layer_tag, const string&in rel, double sx, double sy, double sz, float vol_scale = 1.0f, bool check_occlude = true, bool looping = false, bool persistent = false) {
 		if (g_audio_silent) return -1;
-		string full = sfx_path(rel);
-		if (!file_exists(full)) return -1;
+		pack_file@ source;
+		string full = resolve_cue(rel, source);
+		if (full == "") return -1;
 
 		bool occluded = false;
 		if (check_occlude && @active_map != null) {
@@ -230,7 +239,7 @@ class AudioEngine {
 		float gain = clampf(vol_scale, 0.0f, 1.0f) * (occluded ? 0.50f : 1.0f);
 		mixer@ m = mixer_for_tag(layer_tag);
 		bool auto_start = !occluded;
-		int slot = pool.play_extended_3d(full, float(listener_x), float(listener_y), float(listener_z),
+		int slot = pool.play_extended_3d(full, source, float(listener_x), float(listener_y), float(listener_z),
 			float(sx), float(sy), float(sz), double(listener_facing),
 			0, 0, 0, 0, 0, 0, looping, 0.0, 0.0f, linear_to_db(gain), 100.0f, persistent, m, null, auto_start, 0.0);
 
@@ -271,9 +280,14 @@ class AudioEngine {
 
 		for (uint i = 0; i < active_map.emitters.length(); i++) {
 			MapEmitter@ em = active_map.emitters[i];
-			string full = sfx_path(em.sound_file);
-			if (!file_exists(full)) continue;
-			int slot = pool.play_extended_3d(full, float(listener_x), float(listener_y), float(listener_z),
+			pack_file@ source;
+			string full = resolve_cue(em.sound_file, source);
+			if (full == "") {
+				emitter_slots.insert_last(-1);
+				emitter_paths.insert_last("");
+				continue;
+			}
+			int slot = pool.play_extended_3d(full, source, float(listener_x), float(listener_y), float(listener_z),
 				float(em.x), float(em.y), float(em.z), double(listener_facing),
 				0, 0, 0, 0, 0, 0, true, 0.0, 0.0f, linear_to_db(float(clampd(em.volume, 0.05, 1.0))), 100.0f, true, mix_ambience, null, true, 0.0);
 			emitter_slots.insert_last(slot);
@@ -342,10 +356,11 @@ class AudioEngine {
 			@amb_prev = @amb_curr;
 			@amb_curr = null;
 			if (desired != "none") {
-				string full = sfx_path(desired);
-				if (file_exists(full)) {
+				pack_file@ source;
+				string full = resolve_cue(desired, source);
+				if (full != "") {
 					@amb_curr = sound();
-					if (amb_curr.load(full)) {
+					if (amb_curr.stream(full, source)) {
 						amb_curr.set_mixer(mix_ambience);
 						amb_curr.volume = -100.0f;
 						amb_curr.play_looped();
@@ -370,10 +385,11 @@ class AudioEngine {
 		// 3. Weather rain layer (softens under roof / indoor cover)
 		float rain_target = is_raining ? (under_roof ? 0.22f : 0.55f) : 0.0f;
 		if (is_raining && @rain_loop == null) {
-			string full = sfx_path("ambience/rain_loop.ogg");
-			if (file_exists(full)) {
+			pack_file@ source;
+			string full = resolve_cue("ambience/rain_loop.ogg", source);
+			if (full != "") {
 				@rain_loop = sound();
-				if (rain_loop.load(full)) {
+				if (rain_loop.stream(full, source)) {
 					rain_loop.set_mixer(mix_ambience);
 					rain_loop.volume = -100.0f;
 					rain_loop.play_looped();

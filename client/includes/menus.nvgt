@@ -43,7 +43,7 @@ void run_inventory_menu(NetClient@ nc) {
 		menu m;
 		init_std_menu(m, "Inventory, " + nc.inv.length() + " items. Up and Down to browse, Left Arrow for left hand, Right Arrow for right hand, Enter to use or equip, Escape to close.");
 		m.open_sound = "";
-		m.close_sound = "inv_close.ogg";
+		m.close_sound = @m.pack_file != null ? g_library.choose("ui/inv_close.ogg") : "inv_close.ogg";
 		if (!first_open) {
 			m.automatic_intro = false;
 			m.intro_interrupt = false;
@@ -439,6 +439,10 @@ void run_settings_menu(ClientProfile@ prof, NetClient@ nc) {
 		menu m;
 		init_std_menu(m, "Settings Menu. %0 items.");
 		m.add_item("Audio Volume Mixer and HRTF (7 Layers)", "mixer");
+		if (@g_library.bank != null) {
+			m.add_item("Sound pack, " + (prof.use_sound_pack ? "on" : "off") + ", " + g_library.names.length() + " recordings. Enter to change.", "pack");
+			m.add_item("Browse or search the sound pack", "library");
+		}
 		m.add_item("Speech Output: " + (prof.use_sr ? "Screen Reader" : "Built-in TTS") + " (Toggle)", "sr_toggle");
 		m.add_item("Configure Built-in TTS Voice and Rate", "tts_cfg");
 		m.add_item("Turn Snap Step: " + prof.turn_snap_deg + " Degrees (Toggle 45 or 90)", "snap_toggle");
@@ -452,6 +456,17 @@ void run_settings_menu(ClientProfile@ prof, NetClient@ nc) {
 
 		if (sel == "mixer") {
 			run_audio_mixer_form(prof, nc);
+		} else if (sel == "pack") {
+			prof.use_sound_pack = !prof.use_sound_pack;
+			prof.save_settings();
+			g_audio.apply_profile(prof);
+			if (@nc != null && nc.map_loaded) {
+				g_audio.amb_curr_path = "";
+				g_audio.set_map(nc.map);
+			}
+			say(prof.use_sound_pack ? "Sound pack enabled." : "Built-in sounds enabled.", true);
+		} else if (sel == "library") {
+			run_sound_browser(nc);
 		} else if (sel == "sr_toggle") {
 			prof.use_sr = !prof.use_sr;
 			prof.save_settings();
@@ -574,6 +589,63 @@ void run_credits_menu(NetClient@ nc = null) {
 	}
 }
 
+// Limit menu construction to one page even for libraries with thousands of sounds.
+void run_sound_browser(NetClient@ nc) {
+	if (@g_library.bank == null) return;
+	string query;
+	string[] matches = g_library.names;
+	uint first = 0;
+	int focus = 0;
+	const uint page = 60;
+	sound preview;
+	while (@nc == null || nc.state == CONN_READY) {
+		menu m;
+		init_std_menu(m, "Sound library. " + matches.length() + " matches. Enter plays a recording. Escape stops and returns.");
+		m.add_item("Search all recordings" + (query == "" ? "" : ", current search " + query), "search");
+		if (query != "") m.add_item("Clear search", "clear");
+		if (first > 0) m.add_item("Previous page", "prev");
+		for (uint i = first; i < first + page && i < matches.length(); i++)
+			m.add_item(matches[i] + ", " + (i + 1) + " of " + matches.length(), "" + i);
+		if (first + page < matches.length()) m.add_item("Next page", "next");
+		m.add_item("Back", "back");
+		if (focus > 0 && focus < int(m.item_count)) {
+			m.automatic_intro = false;
+			m.set_focused_item(focus, false);
+		}
+		while (m.monitor()) {
+			wait(5);
+			pump_menu_net(nc);
+			if (@nc != null && nc.state != CONN_READY) { preview.stop(); return; }
+		}
+		preview.stop();
+		string sel = m.selected_item_id;
+		if (sel == "" || sel == "back") return;
+		focus = 0;
+		if (sel == "search" || sel == "clear") {
+			string term;
+			if (sel == "search" && !show_text_prompt("Search recordings", "Part of a file name", query, term, 80)) continue;
+			query = term.lower().trim_whitespace();
+			first = 0;
+			matches.resize(0);
+			for (uint i = 0; i < g_library.names.length(); i++) {
+				if (query == "" || g_library.names[i].lower().find(query) >= 0) matches.insert_last(g_library.names[i]);
+			}
+		} else if (sel == "next") first += page;
+		else if (sel == "prev") first -= page;
+		else {
+			int idx = safe_int(sel, 0, int(matches.length()) - 1, -1);
+			if (idx < 0) continue;
+			focus = m.selected_item;
+			if (preview.stream(matches[uint(idx)], g_library.source_for(matches[uint(idx)]))) {
+				preview.set_mixer(g_audio.mix_self);
+				preview.volume = -8.0f;
+				preview.play();
+			} else say("Could not play this recording.", true);
+		}
+	}
+	preview.stop();
+}
+
 void run_learn_sounds_menu(NetClient@ nc) {
 	string[] labels = {
 		"Grass Footsteps",
@@ -594,7 +666,7 @@ void run_learn_sounds_menu(NetClient@ nc) {
 		"Wolf Growl",
 		"Bear Roar",
 		"Sonar Radar Ping",
-		"Private Message Alert",
+		"Private Message Alert", "Snow", "Ice", "Marsh", "Gravel", "Metal", "Fishing cast", "Fish on the line", "Incoming strike", "PK begins",
 		"Done"
 	};
 	string[] files = {
@@ -616,10 +688,15 @@ void run_learn_sounds_menu(NetClient@ nc) {
 		"wildlife/wolf_growl.ogg",
 		"wildlife/bear_roar.ogg",
 		"ui/sonar_ping.ogg",
-		"ui/msg_pm.ogg",
+		"ui/msg_pm.ogg", "steps/snow_1.ogg", "steps/ice_1.ogg", "steps/marsh_1.ogg", "steps/gravel_1.ogg", "steps/metal_1.ogg",
+		"world/cast.ogg", "world/bite.ogg", "combat/windup.ogg", "combat/duel_start.ogg",
 		"__done"
 	};
 
+	if (@g_library.bank != null) {
+		labels.insert_at(0, "Browse and search all " + g_library.names.length() + " recordings");
+		files.insert_at(0, "__library");
+	}
 	menu m;
 	init_std_menu(m, "Learn Game Sounds. Arrow up and down, press Enter to hear a sound.");
 	for (uint i = 0; i < labels.length(); i++) m.add_item(labels[i], files[i]);
@@ -628,7 +705,8 @@ void run_learn_sounds_menu(NetClient@ nc) {
 		while (m.monitor()) { wait(5); pump_menu_net(nc); }
 		string sel = m.selected_item_id;
 		if (sel.length() == 0 || sel == "__done") return;
-		g_audio.play_ui_cue(sel, 0.9f);
+		if (sel == "__library") run_sound_browser(nc);
+		else g_audio.play_ui_cue(sel, 0.9f);
 		// Keep same menu active for seamless previewing
 		int cur = m.selected_item;
 		m.reset(false);

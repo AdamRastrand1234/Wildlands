@@ -1,0 +1,11 @@
+# Built game packages, local sound libraries and temporary profiles
+/sounds.dat
+/sounds.dat.partial
+/client/sounds.dat
+/client/client.zip
+/server/server.zip
+/dist/
+/tools/_tmp_*/
+/tools/tools/
+/tools/__pycache__/
+/_tmp_*/

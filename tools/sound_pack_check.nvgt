@@ -1,0 +1,47 @@
+#pragma console
+#include "../client/includes/menus.nvgt"
+
+void sound_check(bool ok, const string&in label) {
+	if (ok) return;
+	println("FAIL: " + label);
+	exit(1);
+}
+
+void main() {
+	ClientProfile prof;
+	g_audio.init(true, prof);
+	pack_file@ src;
+	sound_check(resolve_cue("../server/data/accounts.dat", src) == "", "no relative path traversal");
+	string[] steps = {"grass", "snow", "ice", "gravel", "metal", "marsh", "mud", "leaves"};
+	g_library.enabled = false;
+	for (uint i = 0; i < steps.length(); i++) {
+		string cue = "steps/" + steps[i] + "_2.ogg";
+		sound_check(resolve_cue(cue, src) != "" && @src == null, "bundled fallback " + cue);
+	}
+	sound_check(resolve_cue("world/bite.ogg", src) != "" && @src == null, "bite fallback");
+	println("PASS: built-in sound paths");
+	if (ARGS.length() < 2 || ARGS[1] != "--full") return;
+	g_library.enabled = true;
+	sound_check(@g_library.bank != null && g_library.menus, "full pack and menu sounds");
+	println("Indexed " + g_library.names.length() + " recordings across " + g_library.banks.length() + " banks for " + g_library.clips.get_keys().length() + " cues.");
+	for (uint i = 0; i < steps.length(); i++) {
+		string last;
+		for (uint j = 0; j < 20; j++) {
+			string name = resolve_cue("steps/" + steps[i] + "_1.ogg", src);
+			sound_check(@src != null && name != last && src.file_exists(name), "step variation " + steps[i]);
+			last = name;
+		}
+	}
+	string[]@ keys = g_library.clips.get_keys();
+	for (uint i = 0; i < keys.length(); i++) {
+		string name = resolve_cue(keys[i], src);
+		sound_check(@src != null && src.file_exists(name), keys[i]);
+		sound sample;
+		sound_check(sample.stream(name, src), "decode " + name);
+	}
+	sound_check(resolve_cue("ui/track_arrived.ogg", src) != "" && @src == null, "mixed pack fallback");
+	menu m;
+	init_std_menu(m, "Preview");
+	sound_check(@m.pack_file != null && m.click_sound == "menumove.ogg", "menu pack binding");
+	println("PASS: game cues, audio decoding and per-clip fallback");
+}

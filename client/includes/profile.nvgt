@@ -82,6 +82,7 @@ class ClientProfile {
 	bool hrtf_enabled = true;
 	bool speech_ducking = true;
 	bool beacons_enabled = true;
+	bool use_sound_pack = true;
 	bool tutorial_done = false;
 	string custom_host = "127.0.0.1";
 	uint16 custom_port = DEFAULT_PORT;
@@ -110,6 +111,7 @@ class ClientProfile {
 		hrtf_enabled = true;
 		speech_ducking = true;
 		beacons_enabled = true;
+		use_sound_pack = true;
 		tutorial_done = false;
 		custom_host = "127.0.0.1";
 		custom_port = DEFAULT_PORT;
@@ -260,6 +262,7 @@ class ClientProfile {
 		hrtf_enabled = safe_int(cfg.get_string("audio", "hrtf", "1"), 0, 1, 1) == 1;
 		speech_ducking = safe_int(cfg.get_string("audio", "ducking", "1"), 0, 1, 1) == 1;
 		beacons_enabled = safe_int(cfg.get_string("audio", "beacons", "1"), 0, 1, 1) == 1;
+		use_sound_pack = cfg.get_string("audio", "sound_pack", "1") != "0";
 		use_sr = safe_int(cfg.get_string("speech", "use_sr", "1"), 0, 1, 1) == 1;
 		tts_rate = safe_int(cfg.get_string("speech", "rate", "2"), -10, 10, 2);
 		tts_voice_name = cfg.get_string("speech", "voice", "");
@@ -323,6 +326,7 @@ class ClientProfile {
 		ini_put(cfg, "audio", "hrtf", hrtf_enabled ? "1" : "0");
 		ini_put(cfg, "audio", "ducking", speech_ducking ? "1" : "0");
 		ini_put(cfg, "audio", "beacons", beacons_enabled ? "1" : "0");
+		ini_put(cfg, "audio", "sound_pack", use_sound_pack ? "1" : "0");
 		ini_put(cfg, "speech", "use_sr", use_sr ? "1" : "0");
 		ini_put(cfg, "speech", "rate", "" + tts_rate);
 		ini_put(cfg, "speech", "voice", tts_voice_name);

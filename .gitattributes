@@ -1,0 +1,3 @@
+client/banks/*.dat binary
+*.exe binary
+*.ogg binary

@@ -3,7 +3,7 @@
 #include "net_client.nvgt"
 #include "menu.nvgt"
 
-string[] g_builder_surfaces = {"grass", "dirt", "stone", "wood", "sand", "water", "carpet"};
+string[] g_builder_surfaces = {"grass", "dirt", "stone", "wood", "sand", "water", "carpet", "snow", "ice", "gravel", "metal", "marsh", "mud", "leaves"};
 string[] g_builder_amb_paths = {
 	"ambience/forest_day.ogg",
 	"ambience/forest_night.ogg",
@@ -12,7 +12,8 @@ string[] g_builder_amb_paths = {
 	"ambience/settlement_hearth.ogg",
 	"ambience/wind_gust.ogg",
 	"ambience/cave_loop.ogg",
-	"ambience/indoor_room.ogg"
+	"ambience/indoor_room.ogg", "ambience/harbour.ogg", "ambience/marsh.ogg", "ambience/falls.ogg",
+	"ambience/desert.ogg", "ambience/summit.ogg", "ambience/foundry.ogg", "ambience/drips.ogg"
 };
 string[] g_builder_amb_labels = {
 	"Forest Day",
@@ -22,7 +23,7 @@ string[] g_builder_amb_labels = {
 	"Settlement Hearth",
 	"Mountain Wind",
 	"Cavern Echoes",
-	"Quiet Indoor Room"
+	"Quiet Indoor Room", "Harbour", "Reed Marsh", "Waterfall", "Desert", "Mountain Summit", "Foundry", "Dripping Cave"
 };
 
 void init_std_menu(menu@ m, const string&in intro) {
@@ -36,6 +37,17 @@ void init_std_menu(menu@ m, const string&in intro) {
 	m.wrap_sound = "menu_wrap.ogg";
 	m.open_sound = "menu_open.ogg";
 	m.close_sound = "menu_back.ogg";
+	@m.pack_file = null;
+	if (g_library.enabled && g_library.menus) {
+		@m.pack_file = g_library.bank;
+		m.sounds_prefix = "";
+		m.click_sound = g_library.choose("ui/menu_move.ogg");
+		m.select_sound = g_library.choose("ui/menu_select.ogg");
+		m.edge_sound = g_library.choose("ui/menu_edge.ogg");
+		m.wrap_sound = g_library.choose("ui/menu_wrap.ogg");
+		m.open_sound = g_library.choose("ui/menu_open.ogg");
+		m.close_sound = g_library.choose("ui/menu_back.ogg");
+	}
 	m.wrap = true;
 	m.focus_first_item = true;
 }
