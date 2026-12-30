@@ -310,7 +310,7 @@ void show_keybinds_form(ClientProfile@ prof, ui_pump_fn@ pump = null) {
 			prof.save_settings();
 			fill_keybinds(f, f_list, prof, 0);
 			g_audio.play_ui_cue("menu_select.ogg", 0.8f);
-			say("All keys restored to defaults.", true);
+			say(prof.layout_name() + " keys restored to defaults.", true);
 			continue;
 		}
 		if (f.is_pressed(f_rebind)) {
@@ -320,15 +320,34 @@ void show_keybinds_form(ClientProfile@ prof, ui_pump_fn@ pump = null) {
 			int nk = capture_single_key(kb.label, pump);
 			if (nk > 0) {
 				string conflict = prof.bind_conflict_label(kb.action, nk);
+				KeyBind@ other;
+				if (conflict != "") {
+					for (uint j = 0; j < prof.keybinds.length(); j++) {
+						KeyBind@ entry = prof.keybinds[j];
+						if (entry.key == nk && entry.label == conflict) @other = entry;
+					}
+					// Never silently move a reserved key, or split the shared jump/use shortcut.
+					bool shared = (kb.action == "jump" || kb.action == "use_hand" ||
+						(@other != null && (other.action == "jump" || other.action == "use_hand"))) &&
+						prof.get_bind_key("jump") == prof.get_bind_key("use_hand");
+					if (@other == null || shared || kb.key == KEY_UP || kb.key == KEY_DOWN || kb.key == KEY_RETURN) {
+						g_audio.play_ui_cue("error.ogg", 0.7f);
+						say(key_code_name(nk) + " is used by " + conflict + ". Binding unchanged.", true);
+						f.focus(f_list);
+						continue;
+					}
+					say("Swap with " + conflict + "? Press " + key_code_name(nk) + " again to confirm, any other key to cancel.", true);
+					while (keys_down().length() > 0) { wait(5); ui_pump_tick(pump); }
+					int[]@ confirm;
+					do { wait(5); ui_pump_tick(pump); @confirm = keys_pressed(); } while (confirm.length() == 0);
+					if (confirm[0] != nk) { say("Unchanged.", true); f.focus(f_list); continue; }
+					other.key = kb.key;
+				}
 				kb.key = nk;
 				prof.save_settings();
 				fill_keybinds(f, f_list, prof, pos);
-				if (conflict.length() > 0) {
-					g_audio.play_ui_cue("error.ogg", 0.7f);
-					say(kb.label + " set to " + prof.binding_name(kb.action) + ". Also bound to " + conflict + ".", true);
-				} else {
-					say(kb.label + " set to " + prof.binding_name(kb.action) + ".", true);
-				}
+				say(kb.label + " set to " + prof.binding_name(kb.action) + "." +
+					(@other != null ? " " + conflict + " now uses " + key_code_name(other.key) + "." : ""), true);
 			}
 			f.focus(f_list);
 		}

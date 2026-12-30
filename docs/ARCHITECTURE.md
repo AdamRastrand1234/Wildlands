@@ -1,4 +1,4 @@
-# Wildlands 3.1 architecture
+# Wildlands 3.2 architecture
 
 ## 1. Offline and online play
 Both modes use the world loader, packet handlers, simulation and snapshots in `server/includes/runtime.nvgt`.
@@ -39,9 +39,20 @@ On Windows, run `nvgt -c client/client.nvgt` and copy the resulting executable t
 - `offline_chat.nvgt` schedules replies and background dialogue. A channel owns its own subject and a few categorical preferences. Each private recipient has separate memory. Background chat pauses for fights, fishing and other attention-sensitive moments. The conversation system has no network dependency.
 - `expeditions.nvgt` handles the journal, trade, fishing, requests and travel. `arenas.nvgt` manages timers, equipment, spawns and score. Saving or leaving during a visit uses the player's camp position and regular inventory.
 
+## Field actions and keyboard access
+
+- `gear_info.nvgt` and `gear_ui.nvgt` use the shared item and recipe catalogue. The client previews how many batches fit after paying for ingredients. The server independently checks the selected hands, heat, bench, ingredients and capacity before it commits the whole batch. A larger batch can make room in a full pack by consuming the last units of a stack.
+- `terrain.nvgt` inspects the loaded map without moving the player. `nearby.nvgt` passes the exact selection back to `field_actions.nvgt` so a stale selection cannot operate a different object. Fire state follows object updates.
+- `profile.nvgt` migrates key bindings, preserves a separate set of assignments for each layout and remembers seven item IDs. The movement tutorial and gameplay share `travel_input.nvgt`. `key_practice.nvgt`, the help menu and `field_advice.nvgt` read the current layout. Offline hints resolve the player's key names in the client process.
+- `errands.nvgt` gives a camp survivor one temporary collection order. A successful pickup consumes a real harvest, reserves the cargo and transfers it in reach. A blocked or cancelled trip drops the order. The bot keeps goods already collected. Escort and delivery state are independent.
+- `wayfinding.nvgt` uses the ordinary survivor movement and collision simulation. A guided walk is local and temporary. The client tracks the leader once, then lets the player override the target. An expired, blocked or interrupted walk releases the guide.
+- `chat_tools.nvgt` separates editing, incoming review and completion. The server synchronizes the account's block list. The private and public conversation rules work entirely in English and use the saved character's inventory and position.
+
 ## Verification on Windows
 
 Run the following from the repository root with NVGT 0.90.0-dev and no other server using the test ports 7198 and 7199.
+
+`field_check.nvgt` exercises gathering, delivery, orientation, equipment and survival with a controlled clock. `menu_input_check.nvgt` sends key events into NVGT with virtual SDL video and audio drivers. It checks the resulting inventory, hand state, tracker and bot order. See [Playing Wildlands by ear](ACCESSIBILITY.md) for the design references.
 
 ```powershell
 .\tools\run_checks.ps1 -Nvgt 'C:\nvgt\nvgt.exe'

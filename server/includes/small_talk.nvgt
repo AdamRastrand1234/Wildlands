@@ -1,171 +1,171 @@
 // Authored conversational turns and paired, interruptible OOC threads.
-string small_talk(const string&in topic, uint voice, uint turn, bool more, bool sv, const string&in zone) {
+string small_talk(const string&in topic, uint voice, uint turn, bool more, const string&in zone) {
 	string[] lines;
 	if (topic == "hello") {
 		lines = {
-			sv ? "Hej! Är du på väg ut eller tänkte du hänga här en stund?" : "Hey! Heading out or hanging around camp for a bit?",
-			sv ? "Tjena! Jag är vid %z. Vad har du på gång?" : "Hey there! I'm by %z. What are you up to?",
-			sv ? "Hallå där! Jag hörde precis någon springa förbi. Var det du?" : "Hi! Just heard someone sprint past. Was that you?",
-			sv ? "Hej på dig. Lugn kväll eller ska vi spela en runda?" : "Hi there. Quiet evening or are we playing a round?",
-			sv ? "Kul att du är här. Fråga på om det är något du letar efter." : "Good to have you here. Looking for anything?",
-			sv ? "Tja! Kom precis in i snacket. Vad har jag missat?" : "Howdy. Just caught up with chat. What did I miss?"
+			"Hey! Heading out or hanging around camp for a bit?",
+			"Hey there! I'm by %z. What are you up to?",
+			"Hi! Just heard someone sprint past. Was that you?",
+			"Hi there. Quiet evening or are we playing a round?",
+			"Good to have you here. Looking for anything?",
+			"Howdy. Just caught up with chat. What did I miss?"
 		};
 	}
 	else if (topic == "music") {
 		lines = {
-			sv ? "Jag övar trummor. Märks mest på att jag alltid springer i takt med mina egna steg." : "I play drums. I even end up running in time with my own footsteps.",
-			sv ? "Helst jazz när jag lagar mat. Har du något bra albumtips?" : "Jazz when I cook. Got an album you'd recommend?",
-			sv ? "Gitarr och en kopp kaffe. Det är min söndag. Vad lyssnar du på?" : "Guitar and coffee. That's my Sunday. What's on your playlist?",
-			sv ? "Jag sjunger i kör. Andrastämman brukar fastna i huvudet i flera dagar." : "I sing in a choir. The harmony gets stuck in my head for days.",
-			sv ? "Jag brukar spela in regn mot fönstret och bygga små rytmer av det." : "I record the rain against my window and make little rhythms out of it.",
-			sv ? "Jag drar ner musiken när jag spelar PK. Annars dansar jag rakt in i en vägg." : "I turn music down in PK or I'll dance straight into a wall."
+			"I play drums. I even end up running in time with my own footsteps.",
+			"Jazz when I cook. Got an album you'd recommend?",
+			"Guitar and coffee. That's my Sunday. What's on your playlist?",
+			"I sing in a choir. The harmony gets stuck in my head for days.",
+			"I record the rain against my window and make little rhythms out of it.",
+			"I turn music down in PK or I'll dance straight into a wall."
 		};
 	}
 	else if (topic == "coffee") {
 		lines = {
-			sv ? "Svart kaffe. Min kopp blev kall medan jag försökte hitta ut ur gruvan." : "Black coffee. Mine went cold while I was looking for the mine exit.",
-			sv ? "Jag röstar på te. Och en kanelbulle om någon frågar." : "My vote is tea. And a cinnamon bun if anyone's asking.",
-			sv ? "Fika låter bra. Ge mig en minut, jag ska bara landa en fisk till." : "Coffee sounds great. One minute, just one more fish.",
-			sv ? "Min tekopp har fått en egen plats till vänster om tangentbordet efter en liten olycka." : "My mug lives well to the left of the keyboard now. Long story."
+			"Black coffee. Mine went cold while I was looking for the mine exit.",
+			"My vote is tea. And a cinnamon bun if anyone's asking.",
+			"Coffee sounds great. One minute, just one more fish.",
+			"My mug lives well to the left of the keyboard now. Long story."
 		};
 	}
 	else if (topic == "games") {
 		lines = {
-			sv ? "Jag gillar spel där man kan gå vilse och faktiskt råka hitta något nytt." : "I like games where getting lost means finding something new.",
-			sv ? "Samarbete för mig. Någon får gärna sköta kartan så sköter jag maten." : "Co-op for me. You handle the map, I'll handle the food.",
-			sv ? "Jag kan fastna en hel kväll i ett bra fiskespel. Vad brukar du spela?" : "I can lose a whole evening to a good fishing game. What do you play?",
-			sv ? "Ett kort lopp eller en duell. Jag säger alltid en runda till och så blir det fem." : "A short race or a duel. I always say one more round and end up playing five."
+			"I like games where getting lost means finding something new.",
+			"Co-op for me. You handle the map, I'll handle the food.",
+			"I can lose a whole evening to a good fishing game. What do you play?",
+			"A short race or a duel. I always say one more round and end up playing five."
 		};
 	}
 	else if (topic == "happy") {
 		lines = {
-			sv ? "Vad skönt. Är det något särskilt som gått bra idag?" : "Glad to hear it. Anything go especially well today?",
-			sv ? "Då är vi två. Jag tänker hålla kvar den känslan ett tag." : "Same here. Hoping that feeling sticks around.",
-			sv ? "Kul att höra! Ska vi ta en runda eller bara prata?" : "Glad to hear it! Game or just chatting?"
+			"Glad to hear it. Anything go especially well today?",
+			"Same here. Hoping that feeling sticks around.",
+			"Glad to hear it! Game or just chatting?"
 		};
 	}
 	else if (topic == "tired") {
 		lines = {
-			sv ? "Det låter tungt. Vill du prata en stund eller ska jag dra ett riktigt dåligt skämt?" : "That sounds rough. Want to talk or should I tell a really bad joke?",
-			sv ? "Usch, sådana dagar är sega. Jag finns kvar här om du vill ha sällskap." : "Those days drag on. I'll be around if you'd like some company.",
-			sv ? "Då tar vi det lugnt. Jag har tid." : "Let's take it easy, then. I've got time."
+			"That sounds rough. Want to talk or should I tell a really bad joke?",
+			"Those days drag on. I'll be around if you'd like some company.",
+			"Let's take it easy, then. I've got time."
 		};
 	}
 	else if (topic == "weekend") {
 		lines = {
-			sv ? "Jag funderar på en långpromenad med en ljudbok. Har du något inplanerat?" : "I might take an audiobook for a long walk. Anything planned?",
-			sv ? "Sovmorgon, lång frukost, inga alarm. Det är planen." : "Sleep in, take my time over breakfast, no alarms. That's the plan.",
-			sv ? "Jag lovade några kompisar en spelkväll. Vi får se vem som somnar först." : "Promised some friends a game night. We'll see who falls asleep first."
+			"I might take an audiobook for a long walk. Anything planned?",
+			"Sleep in, take my time over breakfast, no alarms. That's the plan.",
+			"Promised some friends a game night. We'll see who falls asleep first."
 		};
 	}
 	else if (topic == "cinema") {
 		lines = {
-			sv ? "Jag gillar mysterier där man kan höra vem som kommer redan innan de säger något." : "I like mysteries where you can tell who's coming before they even speak.",
-			sv ? "Jag fastnar lätt i långa serier. Har du något tips med korta avsnitt?" : "I keep getting sucked into long series. Know any with short episodes?",
-			sv ? "En bra ljudbeskrivning gör så mycket för en film. Speciellt när hela skämtet bara är en blick." : "Good audio description makes such a difference, especially when a whole joke is just a look.",
-			sv ? "Jag har börjat lyssna på radioteater igen. Allt får mer plats i fantasin." : "I got back into radio drama recently. Lots of room for imagination."
+			"I like mysteries where you can tell who's coming before they even speak.",
+			"I keep getting sucked into long series. Know any with short episodes?",
+			"Good audio description makes such a difference, especially when a whole joke is just a look.",
+			"I got back into radio drama recently. Lots of room for imagination."
 		};
 	}
 	else if (topic == "work") {
 		lines = {
-			sv ? "Dags för paus? Jag behöver alltid en promenad efter många timmar vid tangentbordet." : "Time for a break? I always need a walk after hours at a keyboard.",
-			sv ? "Jag hade nog trivts med ljudredigering. Fast jag skulle fastna på ett enda fotsteg i tre timmar." : "I'd enjoy audio editing. Although I'd spend three hours on a single footstep.",
-			sv ? "Jag jobbar bäst på morgonen. På kvällen blir det mest spel. Hur är det för dig?" : "I work best in the morning. Evenings are for games. How about you?"
+			"Time for a break? I always need a walk after hours at a keyboard.",
+			"I'd enjoy audio editing. Although I'd spend three hours on a single footstep.",
+			"I work best in the morning. Evenings are for games. How about you?"
 		};
 	}
 	else if (topic == "dinner") {
 		lines = {
-			sv ? "Hemgjord pizza med lite för mycket ost. Vad har du på din?" : "Homemade pizza with far too much cheese. What goes on yours?",
-			sv ? "Jag brukar laga extra pasta och kalla det matlåda. Sen tar jag en portion till och så var det med det." : "I make extra pasta and call it tomorrow's lunch. Then I have seconds.",
-			sv ? "Tacos, alla dagar. Jag brukar rosta majsen lite först." : "Tacos any day. I like to toast the corn a little first."
+			"Homemade pizza with far too much cheese. What goes on yours?",
+			"I make extra pasta and call it tomorrow's lunch. Then I have seconds.",
+			"Tacos any day. I like to toast the corn a little first."
 		};
 	}
 	else if (topic == "laugh") {
 		lines = {
-			sv ? "Haha. Det där tänker jag ta som ett gott betyg." : "Ha! I'll take that as a compliment.",
-			sv ? "Nu skrattar jag också. Tappade nästan tangentbordet." : "Now I'm laughing too. Nearly dropped the keyboard.",
-			sv ? "Okej, jag får nog passa mig innan jag blir lägrets komiker." : "I'd better stop before I'm elected camp comedian."
+			"Ha! I'll take that as a compliment.",
+			"Now I'm laughing too. Nearly dropped the keyboard.",
+			"I'd better stop before I'm elected camp comedian."
 		};
 	}
 	else if (topic == "no") {
 		lines = {
-			sv ? "Okej, vi släpper det. Vad är du sugen på i stället?" : "Fair enough. What would you like to do instead?",
-			sv ? "Inga problem. Vi tar det en annan gång." : "No problem. Another time.",
-			sv ? "Då vet jag. Jag är kvar här om du vill snacka." : "Got it. I'll still be here if you want to chat."
+			"Fair enough. What would you like to do instead?",
+			"No problem. Another time.",
+			"Got it. I'll still be here if you want to chat."
 		};
 	}
 	else if (topic == "joke") {
 		lines = {
-			sv ? "Vad sa ena väggen till den andra? Vi möts i hörnet." : "What did one wall say to the other? Meet you at the corner.",
-			sv ? "Jag skulle skämta om min trasiga pilbåge men den har tappat spänningen." : "I had a joke about a broken bow, but it lost all its tension.",
-			sv ? "Jag fångade en fisk så stor att jag fick bläddra två gånger i ryggsäcken." : "Caught a fish so big I had to scroll twice to find the other end in my pack.",
-			sv ? "Jag bad ekot i gruvan om en åsikt. Det höll med om precis allt." : "I asked the echo in the mine for a second opinion. It agreed with everything."
+			"What did one wall say to the other? Meet you at the corner.",
+			"I had a joke about a broken bow, but it lost all its tension.",
+			"Caught a fish so big I had to scroll twice to find the other end in my pack.",
+			"I asked the echo in the mine for a second opinion. It agreed with everything."
 		};
 	}
 	else if (topic == "sound") {
 		lines = {
-			sv ? "Jag brukar sänka bakgrundsljuden i mixern så jag hör steg bakom mig." : "I turn ambience down in the mixer so I can hear footsteps behind me.",
-			sv ? "Testa hörlurarna med V vid en vägg. Vänd dig ett kvarts varv och lyssna igen." : "Try V next to a wall with headphones. Turn a quarter circle and listen again.",
-			sv ? "Jag hittade ett helt hav i ljudmenyn. Sök på ocean så hör du vad jag menar." : "Found an entire sea in the sound menu. Search for ocean and you'll hear it.",
-			sv ? "Det bästa ljudet är nog när sanden blir trä under fötterna ute på bryggan." : "My favourite is that change from sand to wood underfoot at the pier."
+			"I turn ambience down in the mixer so I can hear footsteps behind me.",
+			"Try V next to a wall with headphones. Turn a quarter circle and listen again.",
+			"Found an entire sea in the sound menu. Search for ocean and you'll hear it.",
+			"My favourite is that change from sand to wood underfoot at the pier."
 		};
 	}
 	else if (topic == "gg") {
 		lines = {
-			sv ? "Bra spelat! Snyggt sidosteg där på slutet." : "GG! Nice sidestep near the end.",
-			sv ? "GG. En till? Jag byter till spjut nästa gång." : "GG. Again? Switching to spear next time.",
-			sv ? "Bra runda. Jag måste lära mig att släppa vakten och faktiskt slå ibland." : "Good round. Need to remember to drop my guard and actually swing sometimes.",
-			sv ? "GG! Ska vi byta arena efter den här?" : "GG! Different arena after this one?"
+			"GG! Nice sidestep near the end.",
+			"GG. Again? Switching to spear next time.",
+			"Good round. Need to remember to drop my guard and actually swing sometimes.",
+			"GG! Different arena after this one?"
 		};
 	}
 	else if (topic == "thanks") {
 		lines = {
-			sv ? "Så lite så. Hojta om du kör fast igen." : "Any time. Give me a shout if you get stuck.",
-			sv ? "Ingen fara! Vi ses vid elden." : "No trouble! See you by the fire.",
-			sv ? "Varsågod! Berätta sen hur det gick." : "You're welcome. Let me know how it goes.",
-			sv ? "Klart jag hjälper till." : "Happy to help."
+			"Any time. Give me a shout if you get stuck.",
+			"No trouble! See you by the fire.",
+			"You're welcome. Let me know how it goes.",
+			"Happy to help."
 		};
 	}
 	else if (topic == "bye") {
 		lines = {
-			sv ? "Vi hörs! Glöm inte att spara." : "See you! Remember to save.",
-			sv ? "Ha det fint. Jag håller ett öra på chatten." : "Take care. I'll keep an ear on chat.",
-			sv ? "God tur hemåt!" : "Safe trip home!",
-			sv ? "Ses nästa gång." : "Catch you next time."
+			"See you! Remember to save.",
+			"Take care. I'll keep an ear on chat.",
+			"Safe trip home!",
+			"Catch you next time."
 		};
 	}
 	else {
 		lines = {
-			sv ? "Jag hängde inte riktigt med där. Menar du något i spelet eller snackar vi om annat?" : "Didn't quite catch that. Something in game or just chatting?",
-			sv ? "Jag försöker göra två saker samtidigt här. Hur gick det för dig?" : "I'm trying to do two things at once here. How did it go for you?",
-			sv ? "Jag tappade tråden. Är det något du vill hitta?" : "Lost the thread there. Are you looking for something?",
-			sv ? "Jag är kvar. Tänkte du köra en runda eller bara prata?" : "I'm still here. Planning to play a round or just chat?",
-			sv ? "Vänta, jag kanske missförstod. Kan du säga det på ett annat sätt?" : "Wait, I might have misunderstood. Could you put it another way?",
-			sv ? "Jag tar en kort paus vid %z. Vad vill du göra sen?" : "Taking a breather by %z. What are you doing next?"
+			"Didn't quite catch that. Something in game or just chatting?",
+			"I'm trying to do two things at once here. How did it go for you?",
+			"Lost the thread there. Are you looking for something?",
+			"I'm still here. Planning to play a round or just chat?",
+			"Wait, I might have misunderstood. Could you put it another way?",
+			"Taking a breather by %z. What are you doing next?"
 		};
 	}
 	return lines[(voice + turn + (more ? 1 : 0)) % lines.length()].replace("%z", zone, true);
 }
 
 const string[][] camp_chats = {
-	{"Mira", "Otis", "Har du nånsin försökt förklara ljudspel för någon som aldrig testat?", "Ever tried explaining audio games to someone who's never played?", "Jag gav min bror hörlurarna och bad honom hitta elden. Tog femton sekunder.", "Handed my brother the headphones and asked him to find the fire. Fifteen seconds."},
-	{"Kite", "Alma", "Ska vi köra en runda utan bågar?", "Fancy a round without bows?", "Du säger alltid det när jag leder.", "You always say that when I'm ahead."},
-	{"Jun", "Lin", "Jag räknade nappen igår. Tre på raken precis när jag skulle dricka kaffe.", "Counted the bites yesterday. Three in a row just as I went for my coffee.", "Då vet du vad du ska ha som bete.", "Now you know what to use as bait."},
-	{"Ivo", "Rune", "Vem sänkte vinden i mixern? Det blev mycket lättare att höra riktningen.", "Who turned down the wind in the mixer? Much easier to hear direction.", "Det är din egen inställning, Ivo. Du gjorde det själv i går.", "That's your own setting, Ivo. You did it yesterday."},
-	{"Sable", "Nell", "Finns det något knep för att komma ihåg vad man har i händerna?", "Any trick for remembering what's in each hand?", "Jag lägger alltid verktyg till vänster, mat till höger. Ryggsäcken läser upp båda.", "Tools left, food right. The pack reads both out too."},
-	{"Bram", "Ember", "Jag känner igen dig på hur du stannar precis före hörnet.", "I recognise you by that pause just before the corner.", "Bra, nästa gång stannar jag två steg tidigare.", "Good, next time I'll stop two steps earlier."},
-	{"Nell", "Otis", "Vad är det mest oväntade du har i väskan?", "What's the strangest thing in your pack?", "Arton stenar. Jag gick ut för att plocka bär.", "Eighteen stones. I went out for berries."},
-	{"Rook", "Nox", "Någon mer som råkar luta sig åt sidan på riktigt när en pil kommer?", "Anyone else actually lean sideways when an arrow comes in?", "Japp. Stolen gnisslar så nu tror jag att någon går bakom mig.", "Yep. My chair creaks and suddenly I think someone's behind me."},
-	{"Lin", "Mira", "Jag skulle bara testa hörlurarna en minut. Nu är jag ute på spången igen.", "I was only testing my headphones for a minute. Now I'm back on the boardwalk.", "En minut är en väldigt flexibel tidsenhet här.", "A minute is a very flexible unit of time here."},
-	{"Tess", "Juno", "Grus åt norr och söder, jord åt öster och väster. Har jag rätt nu?", "Gravel north and south, dirt east and west. Did I get it right this time?", "Precis. Och sten när du står mitt i Dune Watch.", "Exactly. And stone in the middle of Dune Watch."},
-	{"Fox", "Kite", "Har du hittat något bra sätt att öva blockering?", "Any good way to practise guarding?", "Lyssna efter upptakten till slaget. Jag kan ta det långsamt första rundan.", "Listen for the windup before the swing. We can take the first round slowly."},
-	{"Otis", "Jun", "Ska vi jämföra vad vi lagade till middag i går?", "Shall we compare last night's dinners?", "Om en rostad macka räknas, absolut.", "If toast counts, absolutely."},
-	{"Rune", "Ivo", "Jag kan leta mig upp till bron utan att höra koordinaterna nu.", "I can find my way up to the bridge without hearing the coordinates now.", "Är det fyren eller stegen på rampen du lyssnar efter?", "Is it the beacon or the footsteps on the ramp you listen for?"},
-	{"Alma", "Bram", "Vad gör du medan du väntar på nästa match?", "What do you do between matches?", "Sträcker på fingrarna. Och försöker förstå hur du visste var jag stod.", "Stretch my fingers. And try to work out how you knew where I was."},
-	{"Lin", "Sable", "Vilken av kartorna låter bäst med hörlurar?", "Which map sounds best in headphones?", "Grottan. Jag gillar att man hör hur rummet öppnar sig.", "The cave. I love hearing the room open up."},
-	{"Jun", "Mira", "Jag tappade en fisk för att jag började skriva här.", "Lost a fish because I started typing in here.", "Det där är varför jag stänger chatten när det nappar.", "That's why I leave chat the second I get a bite."},
-	{"Ember", "Rook", "Jag tycker mattan i kontrollrummet är lite för bekväm.", "The carpet in the control room is a little too cosy.", "Om du somnar där är det din tur att bjuda på kaffe.", "If you fall asleep there, coffee's on you."},
-	{"Ivo", "Nell", "Vad väljer du, snö eller sand?", "Snow or sand, which would you pick?", "Snö i spelet, sand på semestern.", "Snow in game, sand on holiday."},
-	{"Sable", "Rune", "Jag kör med talet lite långsammare idag. Upptäcker massor jag missat.", "Slowed speech down a little today. Picking up all sorts of things I missed.", "Jag har börjat bläddra bakåt i meddelandena medan jag väntar på båten.", "I've started browsing old messages while I wait for the boat."},
-	{"Nox", "Tess", "Sista rundan, sen ska jag göra något vettigt.", "One last round, then I'm doing something useful.", "Du sa det för tre rundor sen. Ska jag föra protokoll?", "You said that three rounds ago. Should I keep score?"}
+	{"Mira", "Otis", "Ever tried explaining audio games to someone who's never played?", "Handed my brother the headphones and asked him to find the fire. Fifteen seconds."},
+	{"Kite", "Alma", "Fancy a round without bows?", "You always say that when I'm ahead."},
+	{"Jun", "Lin", "Counted the bites yesterday. Three in a row just as I went for my coffee.", "Now you know what to use as bait."},
+	{"Ivo", "Rune", "Who turned down the wind in the mixer? Much easier to hear direction.", "That's your own setting, Ivo. You did it yesterday."},
+	{"Sable", "Nell", "Any trick for remembering what's in each hand?", "Tools left, food right. The pack reads both out too."},
+	{"Bram", "Ember", "I recognise you by that pause just before the corner.", "Good, next time I'll stop two steps earlier."},
+	{"Nell", "Otis", "What's the strangest thing in your pack?", "Eighteen stones. I went out for berries."},
+	{"Rook", "Nox", "Anyone else actually lean sideways when an arrow comes in?", "Yep. My chair creaks and suddenly I think someone's behind me."},
+	{"Lin", "Mira", "I was only testing my headphones for a minute. Now I'm back on the boardwalk.", "A minute is a very flexible unit of time here."},
+	{"Tess", "Juno", "Gravel north and south, dirt east and west. Did I get it right this time?", "Exactly. And stone in the middle of Dune Watch."},
+	{"Fox", "Kite", "Any good way to practise guarding?", "Listen for the windup before the swing. We can take the first round slowly."},
+	{"Otis", "Jun", "Shall we compare last night's dinners?", "If toast counts, absolutely."},
+	{"Rune", "Ivo", "I can find my way up to the bridge without hearing the coordinates now.", "Is it the beacon or the footsteps on the ramp you listen for?"},
+	{"Alma", "Bram", "What do you do between matches?", "Stretch my fingers. And try to work out how you knew where I was."},
+	{"Lin", "Sable", "Which map sounds best in headphones?", "The cave. I love hearing the room open up."},
+	{"Jun", "Mira", "Lost a fish because I started typing in here.", "That's why I leave chat the second I get a bite."},
+	{"Ember", "Rook", "The carpet in the control room is a little too cosy.", "If you fall asleep there, coffee's on you."},
+	{"Ivo", "Nell", "Snow or sand, which would you pick?", "Snow in game, sand on holiday."},
+	{"Sable", "Rune", "Slowed speech down a little today. Picking up all sorts of things I missed.", "I've started browsing old messages while I wait for the boat."},
+	{"Nox", "Tess", "One last round, then I'm doing something useful.", "You said that three rounds ago. Should I keep score?"}
 };

@@ -2,6 +2,7 @@
 // sonar echolocation, and buffer navigation practice. Escape exits at any point.
 
 #include "audio_engine.nvgt"
+#include "travel_input.nvgt"
 
 void run_interactive_tutorial(ClientProfile@ prof) {
 	if (@prof == null) return;
@@ -45,37 +46,22 @@ void run_interactive_tutorial(ClientProfile@ prof) {
 		}
 
 		bool shift = key_down(KEY_LSHIFT) || key_down(KEY_RSHIFT);
-		if (shift) {
-			smooth_fac = turn_by_keys(smooth_fac, dt, prof.key_down_bind("turn_left"), prof.key_down_bind("turn_right"));
-			fac = round_deg(smooth_fac);
-		} else {
-			if (prof.key_pressed_bind("turn_left")) {
-				fac = snap_deg(fac, prof.turn_snap_deg, -1);
-				smooth_fac = double(fac);
-				g_audio.play_ui_cue("menu_move.ogg", 0.5f);
-				say(compass_name(double(fac)), true);
-				snap_turns_done++;
-			}
-			if (prof.key_pressed_bind("turn_right")) {
-				fac = snap_deg(fac, prof.turn_snap_deg, 1);
-				smooth_fac = double(fac);
-				g_audio.play_ui_cue("menu_move.ogg", 0.5f);
-				say(compass_name(double(fac)), true);
-				snap_turns_done++;
-			}
-		}
+		if (update_heading(prof, shift, dt, fac, smooth_fac)) snap_turns_done++;
 
 		// Movement on Stage >= 2
 		if (stage >= 2) {
 			double mx = 0.0, my = 0.0;
-			if (prof.key_down_bind("move_fwd") || key_down(KEY_UP)) {
+			uint mask = travel_input_mask(prof, shift, false, false);
+			if ((mask & IN_FWD) != 0) {
 				mx += bearing_x(double(fac));
 				my += bearing_y(double(fac));
 			}
-			if (prof.key_down_bind("move_back") || key_down(KEY_DOWN)) {
+			if ((mask & IN_BACK) != 0) {
 				mx -= bearing_x(double(fac));
 				my -= bearing_y(double(fac));
 			}
+			if ((mask & IN_LEFT) != 0) { mx -= bearing_x(double(fac + 90)); my -= bearing_y(double(fac + 90)); }
+			if ((mask & IN_RIGHT) != 0) { mx += bearing_x(double(fac + 90)); my += bearing_y(double(fac + 90)); }
 			double mag = sqrt(mx * mx + my * my);
 			if (mag > 0.01) {
 				mx /= mag; my /= mag;

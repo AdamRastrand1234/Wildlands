@@ -3,7 +3,7 @@
 const string GAME_NAME = "Wildlands Online";
 const string GAME_ORG = "WildlandsStudio";
 const string GAME_APP = "WildlandsOnline";
-const string GAME_VERSION = "3.1.0";
+const string GAME_VERSION = "3.2.0";
 const uint PROTO_VERSION = 3;
 
 // Leave empty unless the operator has supplied a public game server.
@@ -52,7 +52,7 @@ const uint MAX_CHAT_LEN = 220;
 const uint64 CHAT_RATE_LIMIT_MS = 700;
 const int PBKDF_ROUNDS = 5000;
 const int WALLET_SLOTS = 8;
-const int KEYBIND_SCHEMA_VERSION = 4;
+const int KEYBIND_SCHEMA_VERSION = 5;
 
 // Rank hierarchy (nobody moderates sideways or upwards).
 const int RANK_PLAYER = 0;

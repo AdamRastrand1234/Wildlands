@@ -62,7 +62,7 @@ bool fits_udp(const string&in payload) {
 }
 
 // NVGT indexes strings by byte. Keep the line editor and the wire size
-// limit on UTF-8 boundaries, including for Swedish vowels and emoji.
+// limit on UTF-8 boundaries, including for accented letters and emoji.
 bool continuation_byte(const string&in s, uint pos) {
 	return pos < s.length() && (character_to_ascii(s.substr(pos, 1)) & 192) == 128;
 }

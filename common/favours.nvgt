@@ -13,25 +13,10 @@ const string[] favour_requests = {
 	"I need two pieces of fruit for the caravan. Try the oasis.",
 	"Two iron ore for the sky bridge fittings. A stone pickaxe will do the trick."
 };
-const string[] favour_requests_sv = {
-	"Har du två vass? Jag ska binda om handtaget på stigens klocka.",
-	"Kan du grilla en fisk till nattvakten? Elden ligger strax norr om lägret.",
-	"Jag behöver två snäckor till ett napplarm. Kolla östra bryggan.",
-	"Jag behöver tre örter till en salva. Leta efter örter vid spången.",
-	"Jag rev sönder sista förbandet. Kan du göra ett nytt av två vass och en ört?",
-	"Kan du ta med en kristall till lampan? Använd en stenhacka.",
-	"Jag behöver två frukter till karavanen. Prova vid oasen.",
-	"Jag behöver två järnmalm till fästena på bron. Det räcker med en stenhacka."
-};
 const string[] favour_thanks = {
 	"The trail bell works again.", "The night watch sends their thanks.", "My line has a little chime now.",
 	"The salve is ready.", "Good as new. Back to climbing.", "Look at that lamp shine!",
 	"Packed two extra lunches.", "The bridge fittings are back in place."
-};
-const string[] favour_thanks_sv = {
-	"Nu hörs klockan igen.", "Nattvakten hälsar och tackar.", "Nu plingar det till när jag får napp.",
-	"Salvan är klar.", "Som ny. Nu ska jag klättra igen.", "Nu lyser lampan ordentligt!",
-	"Två extra matsäckar klara.", "Nu sitter fästena på bron där de ska."
 };
 
 int count_favours(int flags) {

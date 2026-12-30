@@ -2,6 +2,7 @@
 #include "admin_dev.nvgt"
 #include "continuity.nvgt"
 #include "offline_chat.nvgt"
+#include "field_actions.nvgt"
 
 bool load_all_server_maps(ServerCtx@ ctx, string&out err) {
 	err = "";
@@ -126,6 +127,7 @@ void complete_login(ServerCtx@ ctx, PlayerSession@ ps, AccountRecord@ acc, const
 	ctx.accounts.dirty = true;
 
 	ctx.send_control(ps, pkt_4("AUTH_OK", ps.name, "" + ps.rank, issued_token.length() > 0 ? issued_token : "-"));
+	ctx.send_control(ps, pkt_2("BLOCKS", join_csv_lower(acc.blocked)));
 	ctx.send_news(ps);
 	ctx.send_map_sync(ps);
 	ctx.send_inv(ps);
@@ -152,7 +154,7 @@ void handle_control_packet(ServerCtx@ ctx, PlayerSession@ ps, string[]@ p, uint6
 			return;
 		}
 		ps.handshake_ok = true;
-		ctx.send_control(ps, pkt_build("WELCOME", {"" + PROTO_VERSION, wire_escape(ctx.server_name), wire_escape(ctx.motd), ctx.allow_guests ? "1" : "0", "expeditions"}));
+		ctx.send_control(ps, pkt_build("WELCOME", {"" + PROTO_VERSION, wire_escape(ctx.server_name), wire_escape(ctx.motd), ctx.allow_guests ? "1" : "0", "expeditions", "field"}));
 		return;
 	}
 	if (!ps.handshake_ok) {
@@ -320,9 +322,14 @@ void handle_control_packet(ServerCtx@ ctx, PlayerSession@ ps, string[]@ p, uint6
 			if (act == "hand") arena_equip(ctx, ps, arg1);
 			else if (act == "attack" || act == "use_hand") combat_handle_attack(ctx, ps, now_ms);
 			else if (act == "interact") arena_status(ctx, ps, now_ms);
-			else ctx.send_speech(ps, MBUF_GAME, false, "Your backpack is stored for this round. F7 for arena controls.");
+			else ctx.send_speech(ps, MBUF_GAME, false, "Your backpack is stored for this round.", "{expeditions} for arena controls.");
 			return;
 		}
+		if (act == "gear") { handle_gear(ctx, ps, field(p, 2, ""), field(p, 3, ""), now_ms); return; }
+		if (act == "rest") { toggle_rest(ctx, ps, now_ms); return; }
+		if (act == "gesture") { field_gesture(ctx, ps, arg1, now_ms, now_sec); return; }
+		if (act == "inspect") { field_interact(ctx, ps, arg1, field(p, 3, ""), now_ms); return; }
+		if (act == "attack" || act == "climb" || act == "gather" || act == "interact") end_rest(ctx, ps);
 		if (act == "gather") world_handle_gather(ctx, ps, now_ms);
 		else if (act == "attack") combat_handle_attack(ctx, ps, now_ms);
 		else if (act == "assign_hand") {
@@ -336,7 +343,9 @@ void handle_control_packet(ServerCtx@ ctx, PlayerSession@ ps, string[]@ p, uint6
 		else if (act == "use_hand") {
 			ItemStack@ eq = ps.active_item();
 			ItemDef@ udef = @eq != null ? find_item(eq.id) : null;
-			if (@udef != null && udef.category == "kit") {
+			if (@udef != null && (eq.id == "stone_pickaxe" || eq.id == "iron_axe" || eq.id == "stone_axe")) {
+				harvest_with_tool(ctx, ps, eq.id, now_ms);
+			} else if (@udef != null && udef.category == "kit") {
 				builder_place_structure(ctx, ps, udef.build_type.length() > 0 ? udef.build_type : udef.id);
 			} else {
 				world_handle_use_item(ctx, ps, now_ms);
@@ -346,7 +355,15 @@ void handle_control_packet(ServerCtx@ ctx, PlayerSession@ ps, string[]@ p, uint6
 			int dir = (arg1 == "down" || arg1 == "-1") ? -1 : 1;
 			world_handle_climb(ctx, ps, dir, now_ms, 80);
 		}
-		else if (act == "craft") world_handle_craft(ctx, ps, arg1);
+		else if (act == "craft" || act == "combine") {
+			string raw = field(p, 3, "1");
+			int times = safe_int(raw, 0, 21, 0);
+			if (times < 1 || times > 20 || raw != "" + times) {
+				ctx.send_speech(ps, MBUF_GAME, true, "Choose between 1 and 20 batches.");
+				return;
+			}
+			world_handle_craft(ctx, ps, arg1, times, act == "combine");
+		}
 		else if (act == "build") builder_place_structure(ctx, ps, arg1);
 		else if (act == "interact") {
 			MapInstance@ mi = ctx.player_map(ps);
@@ -454,7 +471,11 @@ void receive_player_packet(ServerCtx@ ctx, PlayerSession@ ps, uint channel, cons
 	if (channel == CH_INPUT && pkt_op(p) == "INPUT") {
 		uint m_idx = (p.length() >= 4) ? 2 : 1;
 		ps.input_mask = uint(safe_int(field(p, m_idx, "0"), 0, 1023, 0));
+		// A quick tap and release can arrive together before the next 30 Hz step.
+		if ((ps.input_mask & IN_JUMP) != 0 && ps.on_ground) ps.jump_pending = true;
 		ps.facing = wrap_deg(safe_int(field(p, m_idx + 1, "0"), 0, 359, ps.facing));
+		if ((ps.input_mask & (IN_FWD | IN_BACK | IN_LEFT | IN_RIGHT | IN_BLOCK | IN_JUMP | IN_CLIMB_UP | IN_CLIMB_DOWN)) != 0)
+			end_rest(ctx, ps);
 		if ((ps.input_mask & IN_BLOCK) != 0) {
 			ps.blocking = true;
 			ps.block_until_ms = tick_start + 350;

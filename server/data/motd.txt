@@ -1,1 +1,1 @@
-Welcome to Wildlands Online! Press F11 for controls, Y for OOC, F5 for players and F7 for expeditions, the market and PK arenas.
+Welcome to Wildlands Online. F11 opens keyboard help, Shift F11 starts key practice, Y opens OOC, and F7 opens expeditions, trade and PK arenas.

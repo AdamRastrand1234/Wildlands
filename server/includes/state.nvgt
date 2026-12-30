@@ -37,7 +37,6 @@ class TalkMemory {
 	string speaker, subject, last_answer;
 	uint64 spoke_at = 0;
 	uint turns = 0;
-	bool swedish = false;
 	int drink = -1, genre = -1;
 	int[] questions;
 	string host;
@@ -53,8 +52,19 @@ class SurvivorMind {
 	string follows;
 	Footprint@[] footprints;
 	uint64 next_aid = 0;
+	string order;
+	int source = -1, cargo = 0;
+	uint64 due = 0, next_pickup = 0;
+	bool awaiting_space = false;
+
+	void finish_order() {
+		order = ""; source = -1; cargo = 0; due = 0;
+		awaiting_space = false; route.resize(0); next_goal = 0;
+		task = follows == "" ? "at camp" : "walking with " + follows;
+	}
 	void follow(const string&in name) {
 		follows = name;
+		finish_order();
 		footprints.resize(0);
 		route.resize(0);
 		resource = -1;
@@ -79,10 +89,28 @@ class PendingTalk {
 	bool ambient = false;
 }
 
+// A guide is temporary and exists only in an offline world.
+class WalkingTrip {
+	string guide, entity, slug, kind, label;
+	int source = -1;
+	double x, y, z, distance = 1e6;
+	uint64 start = 0, deadline = 0, last_hint = 0;
+	bool met = false, tracking_started = false;
+	void consider(PlayerSession@ human, double tx, double ty, double tz, int node = -1) {
+		double d = get_3d_distance(human.x, human.y, human.z, tx, ty, tz);
+		if (abs(tz - human.z) > 1 || d >= distance) return;
+		x = tx; y = ty; z = tz; distance = d; source = node;
+	}
+}
+
 class PlayerSession {
 	uint64 peer_id = 0;
 	SurvivorMind@ survivor;
 	ArenaVisit@ arena;
+	bool resting = false;
+	uint64 last_stance_ms = 0;
+	uint64 last_gesture_ms = 0;
+	bool net_cast = false;
 	uint64 fish_bite = 0;
 	uint64 fish_escape = 0;
 	double cast_x, cast_y;
@@ -120,6 +148,7 @@ class PlayerSession {
 	int warmth = 100;
 
 	uint input_mask = 0;
+	bool jump_pending = false;
 	bool blocking = false;
 	uint64 block_until_ms = 0;
 	uint64 last_move_ms = 0;
@@ -262,29 +291,8 @@ class PlayerSession {
 		return total;
 	}
 
-	// Capacity after a proposed exchange, before touching the live inventory.
-	// Prevents half-filled stacks duplicating loot or eating crafting materials.
 	bool can_receive(const string&in item_id, int qty, RecipeDef@ cost = null) {
-		ItemDef@ def = find_item(item_id);
-		if (@def == null || qty <= 0) return false;
-		int[] remaining;
-		if (@cost != null) remaining = cost.ing_qtys;
-		int space = (MAX_INV_SLOTS - int(inv.length())) * def.stack_max;
-		for (int i = int(inv.length()) - 1; i >= 0; i--) {
-			ItemStack@ st = inv[uint(i)];
-			int left = st.qty;
-			if (@cost != null) {
-				int j = cost.ing_ids.find(st.id);
-				if (j >= 0) {
-					int used = clampi(remaining[uint(j)], 0, left);
-					left -= used;
-					remaining[uint(j)] -= used;
-				}
-			}
-			if (left <= 0) space += def.stack_max;
-			else if (st.id == item_id) space += def.stack_max - left;
-		}
-		return space >= qty;
+		return pack_can_receive(inv, item_id, qty, cost);
 	}
 
 	bool add_item(const string&in item_id, int qty) {
@@ -323,6 +331,32 @@ class PlayerSession {
 			}
 		}
 		reconcile_hands();
+		return true;
+	}
+
+	// Transform exactly one flask. A consumed stack may free the only slot.
+	// Keep the other hand unchanged, including a second flask of the old type.
+	bool change_flask(bool fill) {
+		string before = fill ? "water_flask_empty" : "water_flask_full";
+		string after = fill ? "water_flask_full" : "water_flask_empty";
+		RecipeDef cost;
+		cost.ing_ids = {before};
+		cost.ing_qtys = {1};
+		if (!can_receive(after, 1, cost)) return false;
+		int h = active_hand;
+		string left = left_hand_id, right = right_hand_id;
+		if (!remove_item(before, 1)) return false;
+		if (!add_item(after, 1)) {
+			add_item(before, 1);
+			left_hand_id = left; right_hand_id = right; active_hand = h;
+			return false;
+		}
+		if (h != 0 && (h == 1 ? left : right) == before) {
+			left_hand_id = h == 1 ? after : left;
+			right_hand_id = h == 2 ? after : right;
+			active_hand = h;
+			reconcile_hands();
+		}
 		return true;
 	}
 
@@ -435,7 +469,11 @@ class LocalPacket {
 	LocalPacket(uint8 ch, const string&in msg) { channel = ch; message = msg; }
 }
 
+funcdef string RenderLocalHint(const string&in line);
+
 class ServerCtx {
+	RenderLocalHint@ local_key_hint;
+	WalkingTrip@ walk;
 	bool offline = false;
 	LocalPacket@[] replies;
 	// Only the human has a client in an offline world.
@@ -451,8 +489,7 @@ class ServerCtx {
 	}
 	int talk_level = 2;
 	int bot_skill = 1;
-	bool swedish_chat = false;
-	int previous_scene = -1, chat_language = 0;
+	int previous_scene = -1;
 	int[] scene_bag;
 	PendingTalk@[] conversations;
 	network@ net = null;
@@ -586,9 +623,17 @@ class ServerCtx {
 		} else if (@net != null) net.send(peer_id, msg, ch, reliable);
 	}
 
-	void send_speech(PlayerSession@ ps, uint buf_ch, bool interrupt, const string&in text) {
+	// Only the optional, developer-authored suffix contains local key placeholders.
+	// Keep names, chat and world data in the plain speech field.
+	string speech_packet(uint channel, bool interrupt, const string&in text, const string&in hint = "") {
+		string pkt = pkt_4("SPEAK", "" + channel, interrupt ? "1" : "0", wire_escape(text));
+		if (hint != "") pkt += "|" + wire_escape(hint);
+		return pkt;
+	}
+
+	void send_speech(PlayerSession@ ps, uint buf_ch, bool interrupt, const string&in text, const string&in hint = "") {
 		if (@ps == null || ps.peer_id == 0 || @ps.survivor != null) return;
-		string pkt = pkt_4("SPEAK", "" + buf_ch, interrupt ? "1" : "0", wire_escape(text));
+		string pkt = speech_packet(buf_ch, interrupt, text, hint);
 		send_ch(ps.peer_id, CH_SPEECH, pkt, true);
 	}
 
@@ -599,8 +644,8 @@ class ServerCtx {
 		}
 	}
 
-	void broadcast_speech_map(const string&in map_slug, uint buf_ch, bool interrupt, const string&in text) {
-		string pkt = pkt_4("SPEAK", "" + buf_ch, interrupt ? "1" : "0", wire_escape(text));
+	void broadcast_speech_map(const string&in map_slug, uint buf_ch, bool interrupt, const string&in text, const string&in hint = "") {
+		string pkt = speech_packet(buf_ch, interrupt, text, hint);
 		for (uint i = 0; i < sessions.length(); i++) {
 			PlayerSession@ p = sessions[i];
 			if (p.authed && p.peer_id != 0 && p.current_map.lower() == map_slug.lower()) {
@@ -661,7 +706,7 @@ class ServerCtx {
 	string encode_obj(WorldStructure@ st) {
 		return st.id + "|" + st.type + "|" + fmt2(st.x) + "|" + fmt2(st.y) + "|" + fmt2(st.z) + "|"
 			+ st.facing + "|" + st.hp + "|" + st.max_hp + "|" + (st.locked ? "1" : "0") + "|"
-			+ (st.is_open ? "1" : "0") + "|" + wire_escape(st.owner);
+			+ (st.is_open ? "1" : "0") + "|" + wire_escape(st.owner) + "|" + st.fuel_sec;
 	}
 
 	void broadcast_obj(const string&in op, WorldStructure@ st) {
@@ -728,6 +773,20 @@ class ServerCtx {
 		}
 	}
 
+	string source_update(MapInstance@ mi, uint index) {
+		ResourceNode@ node = mi.nodes[index];
+		uint64 wait_ms = node.next_respawn_ms > world_ms ? node.next_respawn_ms - world_ms : 0;
+		return pkt_5("SOURCE", wire_escape(mi.slug), "" + index, "" + node.charges, "" + wait_ms);
+	}
+
+	void broadcast_source(MapInstance@ mi, uint index) {
+		string msg = source_update(mi, index);
+		for (uint i = 0; i < sessions.length(); i++) {
+			PlayerSession@ p = sessions[i];
+			if (p.authed && @p.survivor == null && p.current_map == mi.slug) send_control(p, msg);
+		}
+	}
+
 	bool send_map_sync(PlayerSession@ ps) {
 		if (@ps.survivor != null) return true;
 		MapInstance@ mi = player_map(ps);
@@ -757,6 +816,8 @@ class ServerCtx {
 			}
 			send_control(ps, pkt);
 		}
+		for (uint i = 0; i < mi.nodes.length(); i++)
+			if (mi.nodes[i].charges < mi.nodes[i].max_charges) send_control(ps, source_update(mi, i));
 		for (uint i = 0; i < structures.length(); i++) {
 			if (struct_on_map(structures[i], mi)) {
 				send_control(ps, "MAP_OBJ|add|" + encode_obj(structures[i]));

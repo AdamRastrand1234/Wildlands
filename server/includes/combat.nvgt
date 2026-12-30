@@ -11,10 +11,13 @@ void combat_damage_player(ServerCtx@ ctx, PlayerSession@ victim, int dmg, const 
 	if (@victim == null || !victim.authed || victim.peer_id == 0) return;
 	string mslug = victim.current_map;
 	victim.last_hurt = now_ms;
+	end_rest(ctx, victim);
 	if (@victim.arena == null && victim.equipped_armor_id == "iron_vest") dmg = clampi((dmg * 3 + 3) / 4, 1, dmg);
 	int final_dmg = dmg;
 	if (victim.blocking) {
-		final_dmg = dmg / 3;
+		bool shield = @victim.arena == null && (victim.left_hand_id == "buckler" || victim.right_hand_id == "buckler");
+		bool in_front = abs(angle_diff_deg(victim.facing, round_deg(bearing_to(victim.x, victim.y, src_x, src_y)))) <= 65;
+		final_dmg = dmg / (shield && in_front ? 6 : 3);
 		if (final_dmg < 1) final_dmg = 1;
 		ctx.broadcast_sfx_3d(mslug, "threat", "combat/hit_block.ogg", victim.x, victim.y, victim.z, 0.9, 20.0);
 		ctx.send_speech(victim, MBUF_GAME, true, "Blocked " + attacker_name + ", took " + final_dmg + " damage.");

@@ -70,23 +70,23 @@ void check_social() {
 	g_tracker.face(client);
 	expect(hero.facing == round_deg(bearing_to(hero.x, hero.y, close.x, close.y)), "Face the selected target");
 	g_tracker.stop_tracking();
-	send_ooc_line(client, "Mira, var finns vass?");
+	send_ooc_line(client, "Mira, where can I find reeds?");
 	client.pump();
 	expect(last_line(BUF_OOC).find("Player") >= 0 && ctx.conversations.length() > 0, "OOC echo before response");
 	advance(3200);
-	expect(last_line(BUF_OOC).find("Mira") >= 0 && last_line(BUF_OOC).find("Vass") >= 0, "Swedish location answer");
+	expect(last_line(BUF_OOC).find("Mira") >= 0 && last_line(BUF_OOC).find("Reeds") >= 0, "English location answer");
 	println(last_line(BUF_OOC));
-	chat_dispatch_line(client, "/ooc Hur gör jag ett fiskespö?");
+	chat_dispatch_line(client, "/ooc How do I make a fishing rod?");
 	advance(3200);
-	expect(last_line(BUF_OOC).find("två vass") >= 0, "Recipe reply");
+	expect(last_line(BUF_OOC).find("two reeds") >= 0, "Recipe reply");
 	chat_dispatch_line(client, "/pm Mira where is the water?");
 	advance(3300);
 	expect(client.last_pm_sender == "Mira" && last_line(BUF_PM).find("Water") >= 0, "Private English answer to sender");
 	uint messages = buffers[BUF_OOC].lines.length();
-	chat_dispatch_line(client, "/r tack!");
+	chat_dispatch_line(client, "/r thanks!");
 	advance(3300);
 	expect(buffers[BUF_OOC].lines.length() == messages && last_line(BUF_PM).find("PM from Mira") >= 0, "No private messages leak into OOC");
-	send_ooc_line(client, "Mira, hej!");
+	send_ooc_line(client, "Mira, hello!");
 	send("SOCIAL|block|Mira");
 	messages = buffers[BUF_OOC].lines.length();
 	advance(4200);
@@ -96,9 +96,9 @@ void check_social() {
 	PlayerSession@ guide = ctx.find_session_by_name("Mira");
 	advance(6500);
 	expect(guide.survivor.follows == hero.name && get_2d_distance(hero.x, hero.y, guide.x, guide.y) < 3, "Companion comes to player");
-	send_ooc_line(client, "Mira, kan jag hjälpa dig?");
+	send_ooc_line(client, "Mira, can I help?");
 	advance(2900);
-	expect(last_line(BUF_OOC).find("två vass") >= 0, "Request in OOC");
+	expect(last_line(BUF_OOC).find("two reeds") >= 0, "Request in OOC");
 	int coins = client.coins;
 	send("EXP|deliver|Mira");
 	expect(client.coins == coins && client.favours == 0, "Cannot deliver missing supplies");
@@ -117,7 +117,7 @@ void check_social() {
 	expect(buffers[BUF_OOC].lines.length() >= messages + 2, "Two bots hold a conversation");
 	profile.bot_talk = 0;
 	client.apply_offline_settings(profile);
-	send_ooc_line(client, "Mira hej");
+	send_ooc_line(client, "Mira hello");
 	advance(3200);
 	expect(last_line(BUF_OOC).find("Player") >= 0 && ctx.conversations.length() == 0, "Quiet mode suppresses public replies");
 	profile.bot_talk = 2;
@@ -126,46 +126,46 @@ void check_social() {
 }
 
 void check_conversation() {
-	send_ooc_line(client, "Mira, FISKESPÖ?");
+	send_ooc_line(client, "Mira, FISHING ROD?");
 	advance(3000);
-	expect(last_line(BUF_OOC).find("två vass") >= 0, "Swedish uppercase");
+	expect(last_line(BUF_OOC).find("two reeds") >= 0, "Case-insensitive recipe");
 	uint count = buffers[BUF_OOC].lines.length();
 	submit_chat_line(client, " /pm Mira I like jazz", true);
 	expect(buffers[BUF_OOC].lines.length() == count && client.ooc_history.length() == 0 && client.chat_history.length() == 1,
 		"A pasted PM never enters OOC or OOC recall");
 	advance(3000);
 	expect(last_line(BUF_PM).find("Jazz") >= 0, "Whispered preference");
-	send_ooc_line(client, "Tack!");
+	send_ooc_line(client, "Thanks!");
 	advance(3000);
-	send_ooc_line(client, "Och sen?");
+	send_ooc_line(client, "What else?");
 	advance(3000);
-	expect(last_line(BUF_OOC).find("Vass") >= 0 && last_line(BUF_OOC).find("Mira") >= 0, "Public follow-up after unrelated private message");
-	send_ooc_line(client, "Mira, vad gillar jag?");
+	expect(last_line(BUF_OOC).find("Reeds") >= 0 && last_line(BUF_OOC).find("Mira") >= 0, "Public follow-up after unrelated private message");
+	send_ooc_line(client, "Mira, what do I like?");
 	advance(3000);
-	expect(last_line(BUF_OOC).find("Inget än") >= 0, "Private preference is not public");
+	expect(last_line(BUF_OOC).find("Nothing yet") >= 0, "Private preference is not public");
 	chat_dispatch_line(client, "/pm Mira What do I like?");
 	advance(3000);
 	expect(last_line(BUF_PM).find("jazz") >= 0, "Preference recalled only in same whisper");
-	send_ooc_line(client, "Mira, jag gillar te");
+	send_ooc_line(client, "Mira, I like tea");
 	advance(3000);
-	send_ooc_line(client, "Minns du?");
+	send_ooc_line(client, "Do you remember?");
 	advance(3000);
-	expect(last_line(BUF_OOC).find("Du gillar te") >= 0, "Scoped OOC memory");
-	send_ooc_line(client, "Mira, kör frågesport!");
+	expect(last_line(BUF_OOC).find("You like tea") >= 0, "Scoped OOC memory");
+	send_ooc_line(client, "Mira, quiz!");
 	advance(3000);
-	expect(last_line(BUF_OOC).find("Fråga 1") >= 0 && ctx.camp_chat.questions.length() == 3, "Quiz starts in Swedish");
-	send_ooc_line(client, "Otis, hur mår du?");
+	expect(last_line(BUF_OOC).find("Question 1") >= 0 && ctx.camp_chat.questions.length() == 3, "Quiz starts in English");
+	send_ooc_line(client, "Otis, how are you?");
 	advance(3000);
 	string[] choices = {"A", "B", "C"};
 	for (uint n = 0; n < 3; n++) {
 		expect(ctx.camp_chat.questions.length() == 3 - n, "Quiz progress");
-		uint answer = uint(safe_int(camp_questions[uint(ctx.camp_chat.questions[0])][8], 0, 2, 0));
+		uint answer = uint(safe_int(camp_questions[uint(ctx.camp_chat.questions[0])][4], 0, 2, 0));
 		send_ooc_line(client, choices[n == 1 ? (answer + 1) % 3 : answer]);
 		advance(3000);
 		expect(last_line(BUF_OOC).find("Mira") >= 0, "Original quiz host replies");
 	}
-	expect(last_line(BUF_OOC).find("2 av 3") >= 0 && ctx.camp_chat.questions.length() == 0, "Quiz counts two correct answers");
-	println("PASS follow-ups, private memory, language and quiz");
+	expect(last_line(BUF_OOC).find("2 out of 3") >= 0 && ctx.camp_chat.questions.length() == 0, "Quiz counts two correct answers");
+	println("PASS follow-ups, private memory, English and quiz");
 }
 
 void check_survival() {

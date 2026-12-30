@@ -364,14 +364,20 @@ void run_phase_1(const string&in host, uint16 port) {
 	alice.drain(120);
 	assert_true(alice.x > x0 + 1.5 && alice.stamina < 100, "Sprint moved East faster and consumed stamina");
 
-	// Jump Z check
+	// Snapshots arrive at 15 Hz. Track the whole trajectory, including landing.
 	alice.log.resize(0);
-	alice.send_input(IN_JUMP, 90);
-	pump_pair(alice, dev, null, 110);
-	double peak_z = alice.z;
-	alice.send_input(0, 90);
-	pump_pair(alice, dev, null, 200);
-	assert_true(peak_z > 0.25, "Jump lifted player Z cleanly above ground");
+	double ground_z = alice.z;
+	double peak_z = ground_z;
+	timer flight;
+	bool landed = false;
+	while (flight.elapsed < 1600 && !landed) {
+		alice.send_input(flight.elapsed < 110 ? IN_JUMP : 0, 90);
+		pump_pair(alice, dev, null, 22);
+		if (alice.z > peak_z) peak_z = alice.z;
+		landed = peak_z > ground_z + 0.75 && abs(alice.z - ground_z) < 0.05;
+	}
+	assert_true(peak_z > ground_z + 0.75, "Jump rose above ground, peak " + fmt2(peak_z));
+	assert_true(landed, "Player landed at starting elevation after jump");
 
 	// Watchtower Ramp Z (Watchtower Stairs at x=42..46, y=48..54 rising North -> Deck at y=54..62 Z=3.0)
 	dev.send_ctrl("DEV|tp|TestDev|44|48|0");
@@ -395,8 +401,9 @@ void run_phase_1(const string&in host, uint16 port) {
 	// 3. Survival: Gather Tree, Berry Bush, Water Drink, Craft + Campfire-Gate + Cook + Consume
 	assert_true(alice.map.resources.length() >= 3, "Starter map has resource spawners");
 	MapResourceSpawn@ tree_node = null, berry_node = null;
+	uint tree_index = 0;
 	for (uint i = 0; i < alice.map.resources.length(); i++) {
-		if (alice.map.resources[i].type == "tree" && @tree_node == null) @tree_node = alice.map.resources[i];
+		if (alice.map.resources[i].type == "tree" && @tree_node == null) { @tree_node = alice.map.resources[i]; tree_index = i; }
 		if (alice.map.resources[i].type == "berry_bush" && @berry_node == null) @berry_node = alice.map.resources[i];
 	}
 	assert_true(@tree_node != null && @berry_node != null, "Found tree and berry bush on map");
@@ -407,6 +414,8 @@ void run_phase_1(const string&in host, uint16 port) {
 	alice.send_ctrl("ACT|gather");
 	assert_true(alice.wait_for_op(CH_CONTROL, "INV|", 2500) != "", "Tree gather updated INV");
 	assert_true(alice.inv_qty_of("wood") > wood_before, "Tree gather yielded wood");
+	string harvest = "SOURCE|wildlands_valley|" + tree_index + "|" + (tree_node.max_charges - 1) + "|0";
+	assert_true(dev.wait_for_op(CH_CONTROL, harvest, 2000) != "", "Other client receives changed harvest count");
 
 	dev.send_ctrl("DEV|tp|Alice|" + int(berry_node.x) + "|" + int(berry_node.y) + "|0");
 	pump_pair(alice, dev, null, 200);
@@ -1051,14 +1060,16 @@ void verify_online_expeditions(const string&in host, uint16 port) {
 	b.send_ctrl("REG|Coast|coast_test_088");
 	pump_pair(a, b, null, 450);
 	assert_true(a.authed && b.authed && has_msg_containing(a, "EXP_STATE|0|12|0|0"), "Online journal initialized");
-	a.send_chat(pkt_4("CHAT", "ooc", "-", wire_escape("Var finns spöet?")));
+	a.send_chat(pkt_4("CHAT", "ooc", "-", wire_escape("Where is the café?")));
 	string reply = b.wait_for_op(CH_CHAT, "CHAT_MSG|ooc|Harbor|", 1500);
-	assert_true(wire_unescape(reply).find("Var finns spöet?") >= 0, "OOC reaches second client with UTF-8");
+	assert_true(wire_unescape(reply).find("Where is the café?") >= 0, "OOC reaches second client with UTF-8");
 	b.send_ctrl("SOCIAL|block|Harbor");
 	pump_pair(a, b);
 	a.send_chat("CHAT|ooc|-|ooc_hidden");
+	a.send_ctrl("ACT|gesture|clap");
 	pump_pair(a, b);
 	assert_true(!has_msg_containing(b, "ooc_hidden") && has_msg_containing(a, "ooc_hidden"), "OOC respects blocks");
+	assert_true(has_msg_containing(b, "BLOCKS|harbor") && !has_msg_containing(b, "CHAT_MSG|emote|Harbor|"), "Private block sync suppresses gestures");
 	b.send_ctrl("SOCIAL|unblock|Harbor");
 	pump_pair(a, b);
 	int have = b.inv_qty_of("reeds");
@@ -1068,6 +1079,17 @@ void verify_online_expeditions(const string&in host, uint16 port) {
 	a.send_ctrl("EXP|give|Coast|reeds|2");
 	pump_pair(a, b);
 	assert_true(b.inv_qty_of("reeds") == have + 2, "Inventory handoff to nearby player");
+	b.send_ctrl("ACT|gear|left|reeds");
+	b.send_ctrl("ACT|gear|right|reeds");
+	b.send_ctrl("ACT|combine|r_cord|2");
+	b.send_ctrl("ACT|rest");
+	pump_pair(a, b);
+	assert_true(b.inv_qty_of("reeds") == have + 2 && b.left_hand_id == "reeds" && b.right_hand_id == "reeds", "Server refuses unaffordable batch without changing hands");
+	assert_true(has_msg_containing(b, "REST|1") && !has_msg_containing(a, "REST|1"), "Rest state only reaches the right client");
+	b.send_ctrl("ACT|rest");
+	b.send_ctrl("ACT|gesture|whistle");
+	pump_pair(a, b);
+	assert_true(has_msg_containing(b, "REST|0") && has_msg_containing(a, "CHAT_MSG|emote|Coast|"), "Stand and gesture across clients");
 	a.send_ctrl("PK|join|echo_foundry");
 	pump_pair(a, b);
 	a.send_ctrl("PK|status");
@@ -1076,6 +1098,8 @@ void verify_online_expeditions(const string&in host, uint16 port) {
 	b.send_ctrl("PK|join|echo_foundry");
 	pump_pair(a, b, null, 250);
 	assert_true(b.cur_map == a.cur_map && has_msg_containing(b, "Round started") && has_msg_containing(a, "Round started"), "Online PK starts");
+	b.send_ctrl("ACT|combine|r_cord|1");
+	b.send_ctrl("ACT|gear|stow|-");
 	a.send_ctrl("PK|equip|2");
 	a.send_ctrl("ACT|attack");
 	a.send_ctrl("PK|status");
@@ -1085,13 +1109,17 @@ void verify_online_expeditions(const string&in host, uint16 port) {
 	b.send_ctrl("PK|leave");
 	pump_pair(a, b, null, 200);
 	assert_true(a.cur_map == "wildlands_valley" && b.cur_map == a.cur_map && b.inv_qty_of("reeds") == have + 2, "Both returned with gear");
+	assert_true(b.left_hand_id == "reeds" && b.right_hand_id == "reeds", "Arena cannot mutate stored hands");
+	b.send_ctrl("ACT|combine|r_cord|1");
+	pump_pair(a, b);
+	assert_true(b.inv_qty_of("reed_cord") == 1 && b.inv_qty_of("reeds") == have && a.inv_qty_of("reed_cord") == 0, "Combine after round changes only the owner");
 	pump_pair(a, b, null, 1500);
 	b.send_ctrl("EXP|travel|saltwind_harbour");
 	pump_pair(a, b, null, 250);
 	assert_true(b.cur_map == "saltwind_harbour" && b.map_ok && a.cur_map == "wildlands_valley", "Travel affects one player");
 	a.close();
 	b.close();
-	println("[Phase 2] PASS online OOC, blocking, trade, exchange, arena and travel");
+	println("[Phase 2] PASS online OOC, blocking, trade, gestures, rest, hands, combining, arena and travel");
 }
 
 void run_phase_2(const string&in host, uint16 port) {

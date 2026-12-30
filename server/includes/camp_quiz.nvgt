@@ -1,28 +1,27 @@
 // Three short, screen-reader-friendly exchanges. The host and the answer
 // key live in the current channel only. Other conversation can carry on.
 const string[][] camp_questions = {
-	{"Vilket träd har kottar?", "Which tree bears cones?", "Björk", "Birch", "Gran", "Spruce", "Ek", "Oak", "1"},
-	{"Hur många strängar har en vanlig fiol?", "How many strings on a standard violin?", "Fyra", "Four", "Fem", "Five", "Sex", "Six", "0"},
-	{"Vilken riktning är 270 grader på kompassen?", "Which direction is 270 degrees on a compass?", "Öster", "East", "Söder", "South", "Väster", "West", "2"},
-	{"Vilket djur använder ekolokalisering?", "Which animal uses echolocation?", "Fladdermus", "Bat", "Varg", "Wolf", "Hare", "Hare", "0"},
-	{"Vilken planet brukar kallas den röda?", "Which is known as the red planet?", "Venus", "Venus", "Mars", "Mars", "Saturnus", "Saturn", "1"},
-	{"Vilken metall är flytande vid rumstemperatur?", "What metal is liquid at room temperature?", "Järn", "Iron", "Guld", "Gold", "Kvicksilver", "Mercury", "2"},
-	{"Vilket instrument har ventiler?", "Which instrument usually has valves?", "Trumpet", "Trumpet", "Piano", "Piano", "Gitarr", "Guitar", "0"},
-	{"Hur många poäng krävs för en snabb seger i en PK-match?", "What score wins a PK round early?", "Tre", "Three", "Fem", "Five", "Sju", "Seven", "1"},
-	{"Vem är kock i dalen?", "Who's the valley cook?", "Mira", "Mira", "Lin", "Lin", "Otis", "Otis", "2"},
-	{"Vad behövs för att göra ett fiskespö förutom ved?", "What does a fishing rod need besides wood?", "Vass", "Reeds", "Järn", "Iron", "Läder", "Leather", "0"},
-	{"Vad heter platsen med fyren vid havet?", "Where is the lighthouse by the sea?", "Lantern Marsh", "Lantern Marsh", "Saltwind Harbour", "Saltwind Harbour", "Dune Watch", "Dune Watch", "1"},
-	{"Hur många ben har en spindel?", "How many legs does a spider have?", "Fyra", "Four", "Sex", "Six", "Åtta", "Eight", "2"},
-	{"Vilket tal kommer efter 1, 1, 2, 3, 5 i Fibonaccis talföljd?", "What's next in the Fibonacci sequence, 1, 1, 2, 3, 5?", "Åtta", "Eight", "Nio", "Nine", "Tio", "Ten", "0"},
-	{"Vilket håll är till vänster om du tittar söderut?", "You're facing south. Which way is left?", "Norr", "North", "Öster", "East", "Väster", "West", "1"},
-	{"Vilken ort ligger uppe i bergen?", "Which place is in the mountains?", "Sunscar Basin", "Sunscar Basin", "Cinder Vault", "Cinder Vault", "Frostline Pass", "Frostline Pass", "2"}
+	{"Which tree bears cones?", "Birch", "Spruce", "Oak", "1"},
+	{"How many strings on a standard violin?", "Four", "Five", "Six", "0"},
+	{"Which direction is 270 degrees on a compass?", "East", "South", "West", "2"},
+	{"Which animal uses echolocation?", "Bat", "Wolf", "Hare", "0"},
+	{"Which is known as the red planet?", "Venus", "Mars", "Saturn", "1"},
+	{"What metal is liquid at room temperature?", "Iron", "Gold", "Mercury", "2"},
+	{"Which instrument usually has valves?", "Trumpet", "Piano", "Guitar", "0"},
+	{"What score wins a PK round early?", "Three", "Five", "Seven", "1"},
+	{"Who's the valley cook?", "Mira", "Lin", "Otis", "2"},
+	{"What does a fishing rod need besides wood?", "Reeds", "Iron", "Leather", "0"},
+	{"Where is the lighthouse by the sea?", "Lantern Marsh", "Saltwind Harbour", "Dune Watch", "1"},
+	{"How many legs does a spider have?", "Four", "Six", "Eight", "2"},
+	{"What's next in the Fibonacci sequence, 1, 1, 2, 3, 5?", "Eight", "Nine", "Ten", "0"},
+	{"You're facing south. Which way is left?", "North", "East", "West", "1"},
+	{"Which place is in the mountains?", "Sunscar Basin", "Cinder Vault", "Frostline Pass", "2"}
 };
 
-string quiz_question(TalkMemory@ memory, bool sv) {
+string quiz_question(TalkMemory@ memory) {
 	const string[]@ q = camp_questions[uint(memory.questions[0])];
-	uint k = sv ? 0 : 1;
-	return (sv ? "Fråga " : "Question ") + (4 - memory.questions.length()) + (sv ? " av 3. " : " of 3. ")
-		+ q[k] + " A, " + q[k + 2] + ". B, " + q[k + 4] + ". C, " + q[k + 6] + ".";
+	return "Question " + (4 - memory.questions.length()) + " of 3. "
+		+ q[0] + " A, " + q[1] + ". B, " + q[2] + ". C, " + q[3] + ".";
 }
 
 int quiz_choice(TalkMemory@ memory, const string&in words) {
@@ -31,16 +30,16 @@ int quiz_choice(TalkMemory@ memory, const string&in words) {
 	const string[]@ q = camp_questions[uint(memory.questions[0])];
 	string[] letters = {"a", "b", "c"};
 	for (uint i = 0; i < 3; i++) {
-		if (input == letters[i] || input == "" + (i + 1) || words == talk_words(q[i * 2 + 2]) || words == talk_words(q[i * 2 + 3]) ||
-			input == "svar " + letters[i] || input == "answer " + letters[i]) return int(i);
+		if (input == letters[i] || input == "" + (i + 1) || words == talk_words(q[i + 1]) ||
+			input == "answer " + letters[i]) return int(i);
 	}
 	return -1;
 }
 
-string quiz_reply(TalkMemory@ memory, PlayerSession@ bot, const string&in words, int choice, bool sv, uint64 now) {
-	if (mentions(words, {"stop quiz", "end quiz", "sluta med quiz", "avsluta quiz", "avbryt", "avsluta fragesporten", "cancel"})) {
+string quiz_reply(TalkMemory@ memory, PlayerSession@ bot, const string&in words, int choice, uint64 now) {
+	if (mentions(words, {"stop quiz", "end quiz", "quit quiz", "cancel"})) {
 		memory.questions.resize(0);
-		return sv ? "Vi avslutar där. Säg quiz när du vill spela igen." : "Let's leave it there. Say quiz to play again.";
+		return "Let's leave it there. Say quiz to play again.";
 	}
 	if (memory.questions.length() == 0) {
 		memory.host = bot.name;
@@ -53,19 +52,19 @@ string quiz_reply(TalkMemory@ memory, PlayerSession@ bot, const string&in words,
 			bag.remove_at(pick);
 		}
 		memory.answer_by = now + 120000;
-		return (sv ? "Svara A, B eller C. " : "Answer A, B or C. ") + quiz_question(memory, sv);
+		return "Answer A, B or C. " + quiz_question(memory);
 	}
 	memory.answer_by = now + 120000;
-	if (choice < 0) return quiz_question(memory, sv);
+	if (choice < 0) return quiz_question(memory);
 	const string[]@ q = camp_questions[uint(memory.questions[0])];
-	int key = safe_int(q[8], 0, 2, 0);
+	int key = safe_int(q[4], 0, 2, 0);
 	string result;
 	if (key == choice) {
 		memory.score++;
-		result = sv ? "Rätt! " : "Correct! ";
-	} else result = (sv ? "Det var " : "It was ") + q[uint(2 * key + (sv ? 2 : 3))] + ". ";
+		result = "Correct! ";
+	} else result = "It was " + q[uint(1 + key)] + ". ";
 	memory.questions.remove_at(0);
-	if (memory.questions.length() > 0) return result + quiz_question(memory, sv);
-	return result + memory.score + (sv ? " av 3. " : " out of 3. ") +
-		(memory.score == 3 ? (sv ? "Alla rätt!" : "Perfect round!") : (sv ? "Skriv quiz om du vill köra igen." : "Type quiz to play again."));
+	if (memory.questions.length() > 0) return result + quiz_question(memory);
+	return result + memory.score + " out of 3. " +
+		(memory.score == 3 ? "Perfect round!" : "Type quiz to play again.");
 }

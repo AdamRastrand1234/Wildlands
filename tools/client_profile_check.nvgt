@@ -33,7 +33,7 @@ void main() {
 	p.hrtf_enabled = false;
 	p.beacons_enabled = false;
 	p.tutorial_done = true;
-	p.bot_language = 2; p.bot_skill = 2; p.bot_talk = 1;
+	p.bot_skill = 2; p.bot_talk = 1;
 	p.use_sound_pack = false;
 	p.menu_theme = 4;
 	p.custom_host = "play.example.org";
@@ -51,7 +51,7 @@ void main() {
 	assert_true(!p2.hrtf_enabled, "hrtf false persisted");
 	assert_true(!p2.beacons_enabled, "beacons_enabled false persisted");
 	assert_true(p2.tutorial_done, "tutorial_done persisted");
-	assert_true(!p2.use_sound_pack && p2.menu_theme == 4 && p2.bot_language == 2 && p2.bot_skill == 2 && p2.bot_talk == 1, "Sound pack and bot options saved");
+	assert_true(!p2.use_sound_pack && p2.menu_theme == 4 && p2.bot_skill == 2 && p2.bot_talk == 1, "Sound pack and bot options saved");
 	assert_true(p2.get_bind_key("ooc") == KEY_Y && p2.get_bind_key("expeditions") == KEY_F7 && p2.get_bind_key("landmarks") == KEY_M, "Expedition keys");
 	assert_true(key_code_name(KEY_1) == "1" && key_code_name(KEY_3) == "3", "Number keys speak their names");
 	assert_true(p2.custom_host == "play.example.org" && p2.custom_port == 7205, "custom host/port persisted");
@@ -123,6 +123,47 @@ void main() {
 	pmig3.load();
 	assert_true(pmig3.get_bind_key("attack") == KEY_T && pmig3.get_bind_key("target") == KEY_F, "Keep custom attack and move new nearest key");
 	assert_true(pmig3.get_bind_key("chat") == KEY_Y && pmig3.get_bind_key("ooc") == KEY_SLASH, "Keep custom chat without opening two inputs");
+
+	string v4 = "[keybinds]\r\nschema_version=4\r\nattack=" + KEY_Z + "\r\ncraft=" + KEY_U + "\r\ninteract=" + KEY_4 + "\r\n";
+	p4.write_atomic(p4.settings_path(), v4);
+	ClientProfile field;
+	field.dir_override = tmp_dir;
+	field.load();
+	assert_true(field.get_bind_key("attack") == KEY_Z && field.get_bind_key("rest") == KEY_F, "Keep custom attack on Z");
+	assert_true(field.get_bind_key("combine") == KEY_C && field.get_bind_key("belt_0") == KEY_E, "Find free controls for combine and slots");
+	assert_true(field.get_bind_key("belt_6") == KEY_0, "Last quick slot");
+	field.belt[6] = "cast_net";
+	field.swap_turn_and_step();
+	assert_true(field.get_bind_key("turn_left") == KEY_A && field.get_bind_key("step_right") == KEY_RIGHT, "Arrow walking");
+	field.save_settings();
+	ClientProfile saved;
+	saved.dir_override = tmp_dir;
+	saved.load();
+	assert_true(saved.belt[6] == "cast_net" && saved.get_bind_key("step_left") == KEY_LEFT, "Belt and layout persist");
+	for (uint i = 0; i < saved.keybinds.length(); i++)
+		assert_true(saved.bind_conflict_label(saved.keybinds[i].action, saved.keybinds[i].key) == "", "No duplicate " + saved.keybinds[i].action);
+	saved.swap_turn_and_step();
+	assert_true(saved.get_bind_key("step_right") == KEY_D, "Layout swap is reversible");
+	saved.select_layout(true);
+	assert_true(saved.key_hint("{move_fwd}, {step_left}, {jump}, {energy}, {combine}") == "Up Arrow, Left Arrow, Control Space, E, T", "Arrow travel hints");
+	for (uint i = 0; i < saved.keybinds.length(); i++)
+		assert_true(saved.bind_conflict_label(saved.keybinds[i].action, saved.keybinds[i].key) == "", "Arrow travel unique " + saved.keybinds[i].action);
+	saved.set_bind_key("energy", KEY_END);
+	assert_true(saved.save_settings(), "Save independent layouts");
+	ClientProfile two;
+	two.dir_override = tmp_dir;
+	two.load_settings();
+	assert_true(two.arrow_layout && two.get_bind_key("energy") == KEY_END && two.belt[6] == "cast_net", "Active arrow profile and shared belt persist");
+	two.select_layout(false);
+	assert_true(two.get_bind_key("attack") == KEY_Z && two.get_bind_key("interact") == KEY_4, "Wildlands remaps survive layout changes");
+	two.reset_keybinds();
+	two.select_layout(true);
+	assert_true(two.get_bind_key("energy") == KEY_END, "Reset affects current layout only");
+	two.select_layout(false);
+	two.save_settings();
+	two.load_settings();
+	two.select_layout(true);
+	assert_true(two.get_bind_key("energy") == KEY_END, "Inactive remaps survive reload");
 
 	// Corrupt primary settings.ini & verify fallback to .bak cleanly
 	p4.write_atomic(p4.settings_path(), "BROKEN");

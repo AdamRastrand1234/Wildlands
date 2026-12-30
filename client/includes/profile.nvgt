@@ -48,6 +48,10 @@ string key_code_name(int kc) {
 		case KEY_TAB: return "Tab";
 		case KEY_BACK: return "Backspace";
 		case KEY_DELETE: return "Delete";
+		case KEY_INSERT: return "Insert";
+		case KEY_ESCAPE: return "Escape";
+		case KEY_LALT: return "Left Alt";
+		case KEY_RALT: return "Right Alt";
 		case KEY_PAGEUP: return "Page Up";
 		case KEY_PAGEDOWN: return "Page Down";
 		case KEY_HOME: return "Home";
@@ -83,13 +87,16 @@ class ClientProfile {
 	bool beacons_enabled = true;
 	bool use_sound_pack = true;
 	int menu_theme = 0;
-	int bot_talk = 2, bot_language = 0, bot_skill = 1;
+	int bot_talk = 2, bot_skill = 1;
 	bool tutorial_done = false;
 	string offline_name = "Player";
 	string custom_host = "127.0.0.1";
 	uint16 custom_port = DEFAULT_PORT;
 	string[] blocked_players;
 	KeyBind@[] keybinds;
+	KeyBind@[] other_keys;
+	bool arrow_layout = false;
+	string[] belt;
 	WalletSlot@[] wallet;
 
 	ClientProfile() {
@@ -115,12 +122,15 @@ class ClientProfile {
 		beacons_enabled = true;
 		use_sound_pack = true;
 		menu_theme = 0;
-		bot_talk = 2; bot_language = 0; bot_skill = 1;
+		bot_talk = 2; bot_skill = 1;
 		tutorial_done = false;
 		offline_name = "Player";
 		custom_host = "127.0.0.1";
 		custom_port = DEFAULT_PORT;
 		blocked_players.resize(0);
+		belt = {"", "", "", "", "", "", ""};
+		arrow_layout = false;
+		other_keys.resize(0);
 		reset_keybinds();
 		wallet.resize(WALLET_SLOTS);
 		for (int i = 0; i < WALLET_SLOTS; i++) @wallet[uint(i)] = WalletSlot();
@@ -137,10 +147,10 @@ class ClientProfile {
 		keybinds.insert_last(KeyBind("jump", "Jump", KEY_SPACE));
 		keybinds.insert_last(KeyBind("climb_up", "Climb Up Stairs", KEY_PAGEUP));
 		keybinds.insert_last(KeyBind("climb_down", "Climb Down Stairs", KEY_PAGEDOWN));
-		keybinds.insert_last(KeyBind("use_hand", "Use or Equip Active Hand Item", KEY_SPACE));
+		keybinds.insert_last(KeyBind("use_hand", "Use Active Item or Interact Empty Handed", KEY_SPACE));
 		keybinds.insert_last(KeyBind("attack", "Attack", KEY_F));
 		keybinds.insert_last(KeyBind("block", "Block / Guard", KEY_G));
-		keybinds.insert_last(KeyBind("interact", "Interact / Gather / Door / Portal", KEY_E));
+		keybinds.insert_last(KeyBind("interact", "Interact, Shift to Choose Nearby Action", KEY_E));
 		keybinds.insert_last(KeyBind("vitals", "Check Vitals", KEY_H));
 		keybinds.insert_last(KeyBind("coords", "Check Coordinates, Map and Zone", KEY_X));
 		keybinds.insert_last(KeyBind("compass", "Check Compass Heading", KEY_K));
@@ -149,8 +159,8 @@ class ClientProfile {
 		keybinds.insert_last(KeyBind("trk_track", "Start Tracking / Stop (with Shift)", KEY_BACK));
 		keybinds.insert_last(KeyBind("trk_read", "Read Tracked Direction and Steps", KEY_O));
 		keybinds.insert_last(KeyBind("sonar", "Acoustic Sonar Ping", KEY_V));
-		keybinds.insert_last(KeyBind("inventory", "Inventory Menu", KEY_I));
-		keybinds.insert_last(KeyBind("craft", "Crafting Menu", KEY_C));
+		keybinds.insert_last(KeyBind("inventory", "Inventory, Shift for Item Guide", KEY_I));
+		keybinds.insert_last(KeyBind("craft", "Recipes, Shift for Ready Recipes", KEY_C));
 		keybinds.insert_last(KeyBind("build", "Survival Build Menu", KEY_B));
 		keybinds.insert_last(KeyBind("lock", "Lock or Unlock Door or Chest", KEY_L));
 		keybinds.insert_last(KeyBind("repair", "Repair Nearby Structure", KEY_R));
@@ -164,7 +174,12 @@ class ClientProfile {
 		keybinds.insert_last(KeyBind("score", "Arena Score or Field Summary", KEY_TAB));
 		keybinds.insert_last(KeyBind("hand_left", "Left Hand or Arena Sword", KEY_1));
 		keybinds.insert_last(KeyBind("hand_right", "Right Hand or Arena Bow", KEY_2));
-		keybinds.insert_last(KeyBind("spear", "Arena Spear", KEY_3));
+		keybinds.insert_last(KeyBind("spear", "Read Both Hands and Armor or Arena Spear", KEY_3));
+		keybinds.insert_last(KeyBind("combine", "Combine Held Materials, Shift to Swap Hands", KEY_U));
+		keybinds.insert_last(KeyBind("scan", "Explore Nearby, Shift for Terrain Cursor", KEY_N));
+		keybinds.insert_last(KeyBind("rest", "Sit to Rest or Stand Up", KEY_Z));
+		for (int i = 0; i < 7; i++)
+			keybinds.insert_last(KeyBind("belt_" + i, "Quick Slot " + (i + 1) + ", Shift to Read", i == 6 ? KEY_0 : KEY_4 + i));
 		keybinds.insert_last(KeyBind("who", "Who Is Online (All Players)", KEY_F1));
 		keybinds.insert_last(KeyBind("uptime", "Server Uptime", KEY_F2));
 		keybinds.insert_last(KeyBind("ping", "Ping Latency", KEY_F3));
@@ -173,14 +188,50 @@ class ClientProfile {
 		keybinds.insert_last(KeyBind("toggle_beacons", "Toggle Beacon Sounds", KEY_F6));
 		keybinds.insert_last(KeyBind("map_builder", "Audio Map Builder Menu", KEY_F8));
 		keybinds.insert_last(KeyBind("staff_panel", "Staff Panel", KEY_F9));
-		keybinds.insert_last(KeyBind("help", "Context Controls Help", KEY_F11));
+		keybinds.insert_last(KeyBind("help", "Context Help, Shift for Key Practice", KEY_F11));
 		keybinds.insert_last(KeyBind("copy_last", "Copy Last Spoken Line", KEY_F12));
-		keybinds.insert_last(KeyBind("who_near", "Nearby Players (Who Is Near)", KEY_P));
+		keybinds.insert_last(KeyBind("who_near", "Nearby Players, Shift for Gestures", KEY_P));
 		keybinds.insert_last(KeyBind("repeat_spoken", "Repeat Last Spoken Line", KEY_GRAVE));
 		keybinds.insert_last(KeyBind("buf_prev", "Previous Buffer Channel", KEY_COMMA));
 		keybinds.insert_last(KeyBind("buf_next", "Next Buffer Channel", KEY_PERIOD));
 		keybinds.insert_last(KeyBind("buf_up", "Older Buffer Line", KEY_LEFTBRACKET));
 		keybinds.insert_last(KeyBind("buf_down", "Newer Buffer Line", KEY_RIGHTBRACKET));
+		if (arrow_layout) {
+			set_bind_key("move_fwd", KEY_UP);
+			set_bind_key("move_back", KEY_DOWN);
+			set_bind_key("step_left", KEY_LEFT);
+			set_bind_key("step_right", KEY_RIGHT);
+			set_bind_key("turn_left", KEY_A);
+			set_bind_key("turn_right", KEY_D);
+			set_bind_key("interact", KEY_RETURN);
+			set_bind_key("trk_read", KEY_W);
+			set_bind_key("landmarks", KEY_HOME);
+			set_bind_key("target", KEY_N);
+			set_bind_key("scan", KEY_M);
+			set_bind_key("combine", KEY_T);
+			set_bind_key("rest", KEY_R);
+			set_bind_key("repair", KEY_Z);
+			keybinds.insert_last(KeyBind("hydration", "Check Hydration", KEY_S));
+			keybinds.insert_last(KeyBind("energy", "Check Energy", KEY_E));
+			keybinds.insert_last(KeyBind("food", "Check Food", KEY_U));
+			keybinds.insert_last(KeyBind("warmth", "Check Warmth", KEY_O));
+			for (uint i = 0; i < keybinds.length(); i++) {
+				keybinds[i].default_key = keybinds[i].key;
+				if (keybinds[i].action == "vitals") keybinds[i].label = "Check Health, Shift for All Vitals";
+			}
+		}
+	}
+
+	string layout_name() const { return arrow_layout ? "Arrow travel" : "Wildlands"; }
+
+	// The inactive layout retains its own remaps even after a reset of the active one.
+	void select_layout(bool arrows) {
+		if (arrow_layout == arrows) return;
+		KeyBind@[] old_keys = keybinds;
+		keybinds = other_keys;
+		other_keys = old_keys;
+		arrow_layout = arrows;
+		if (keybinds.length() == 0) reset_keybinds();
 	}
 
 	int get_bind_key(const string&in action) const {
@@ -195,7 +246,7 @@ class ClientProfile {
 	string binding_name(const string&in action) const {
 		int code = get_bind_key(action);
 		if (code == 0) return "{" + action + "}";
-		string prefix = action == "jump" && code == get_bind_key("use_hand") ? "Shift " : "";
+		string prefix = action == "jump" && code == get_bind_key("use_hand") ? (arrow_layout ? "Control " : "Shift ") : "";
 		return prefix + key_code_name(code);
 	}
 
@@ -219,7 +270,21 @@ class ClientProfile {
 		}
 	}
 
+	void swap_turn_and_step() {
+		int left = get_bind_key("turn_left"), right = get_bind_key("turn_right");
+		set_bind_key("turn_left", get_bind_key("step_left"));
+		set_bind_key("turn_right", get_bind_key("step_right"));
+		set_bind_key("step_left", left);
+		set_bind_key("step_right", right);
+	}
+
 	string bind_conflict_label(const string&in action, int kc) const {
+		if (kc == KEY_ESCAPE || kc == KEY_F10) return "Pause";
+		if (kc == KEY_RETURN && action != "interact") return "Interact";
+		if (kc == KEY_UP && action != "move_fwd") return "Walk Forward";
+		if (kc == KEY_DOWN && action != "move_back") return "Walk Backward";
+		if (kc == KEY_LSHIFT || kc == KEY_RSHIFT || kc == KEY_LCTRL || kc == KEY_RCTRL ||
+			kc == KEY_LALT || kc == KEY_RALT || kc == KEY_LGUI || kc == KEY_RGUI) return "Modifier key";
 		for (uint i = 0; i < keybinds.length(); i++) {
 			string other = keybinds[i].action;
 			if ((action == "jump" && other == "use_hand") || (action == "use_hand" && other == "jump")) continue;
@@ -305,7 +370,6 @@ class ClientProfile {
 		use_sound_pack = cfg.get_string("audio", "sound_pack", "1") != "0";
 		menu_theme = safe_int(cfg.get_string("audio", "menu_theme", "0"), 0, 4, 0);
 		bot_talk = safe_int(cfg.get_string("survivors", "chat", "2"), 0, 3, 2);
-		bot_language = safe_int(cfg.get_string("survivors", "language", "0"), 0, 2, 0);
 		bot_skill = safe_int(cfg.get_string("survivors", "skill", "1"), 0, 2, 1);
 		use_sr = safe_int(cfg.get_string("speech", "use_sr", "1"), 0, 1, 1) == 1;
 		tts_rate = safe_int(cfg.get_string("speech", "rate", "2"), -10, 10, 2);
@@ -313,6 +377,7 @@ class ClientProfile {
 
 		int snap = safe_int(cfg.get_string("controls", "turn_snap", "45"), 45, 90, 45);
 		turn_snap_deg = (snap == 90) ? 90 : 45;
+		select_layout(false);
 		int kb_ver = safe_int(cfg.get_string("keybinds", "schema_version", "1"), 1, 100, 1);
 		for (uint i = 0; i < keybinds.length(); i++) {
 			string act = keybinds[i].action;
@@ -327,6 +392,20 @@ class ClientProfile {
 		}
 
 		if (kb_ver < 4) migrate_expedition_keys();
+		if (kb_ver < 5) migrate_expedition_keys(true);
+		if (cfg.section_exists("arrow_keys") || cfg.get_string("controls", "layout", "") == "arrows") {
+			select_layout(true);
+			for (uint i = 0; i < keybinds.length(); i++) {
+				string v = cfg.get_string("arrow_keys", keybinds[i].action, "");
+				if (v != "") keybinds[i].key = safe_int(v, 1, 512, keybinds[i].default_key);
+			}
+			select_layout(cfg.get_string("controls", "layout", "") == "arrows");
+		}
+		for (uint i = 0; i < belt.length(); i++) {
+			string id = cfg.get_string("quick_slots", "slot_" + i, "");
+			if (id.length() > 0 && id.length() <= 48 && id.find("|") < 0) belt[i] = id;
+			else belt[i] = "";
+		}
 
 		string ch = strip_control_chars(cfg.get_string("network", "custom_host", LOCAL_SERVER_HOST), 80);
 		if (ch.length() > 0) custom_host = ch;
@@ -346,20 +425,23 @@ class ClientProfile {
 		}
 	}
 
-	void migrate_expedition_keys() {
+	void migrate_expedition_keys(bool field = false) {
 		// Honour a player's existing key first. Offer the displaced key to the
 		// new action if it is free, followed by unused letters and digits.
 		string[] added = {"ooc", "expeditions", "journal", "landmarks", "target", "face", "score", "spear"};
 		for (uint i = 0; i < keybinds.length(); i++) {
 			KeyBind@ kb = keybinds[i];
-			if (added.find(kb.action) < 0 || bind_conflict_label(kb.action, kb.key) == "") continue;
+			bool is_new = field ? (kb.action == "combine" || kb.action == "scan" || kb.action == "rest" || kb.action.starts_with("belt_")) : (added.find(kb.action) >= 0);
+			if (!is_new || bind_conflict_label(kb.action, kb.key) == "") continue;
 			int[] choices;
 			for (uint j = 0; j < keybinds.length(); j++) {
 				if (keybinds[j].key == kb.key && keybinds[j].action != kb.action)
 					choices.insert_last(keybinds[j].default_key);
 			}
 			for (int k = KEY_A; k <= KEY_Z; k++) choices.insert_last(k);
-			for (int k = KEY_4; k <= KEY_9; k++) choices.insert_last(k);
+			for (int k = KEY_4; k <= KEY_0; k++) choices.insert_last(k);
+			int[] other = {KEY_HOME, KEY_END, KEY_DELETE, KEY_SEMICOLON, KEY_APOSTROPHE, KEY_BACKSLASH, KEY_INSERT};
+			for (uint j = 0; j < other.length(); j++) choices.insert_last(other[j]);
 			for (uint j = 0; j < choices.length(); j++) {
 				if (bind_conflict_label(kb.action, choices[j]) != "") continue;
 				kb.key = choices[j];
@@ -399,16 +481,19 @@ class ClientProfile {
 		ini_put(cfg, "audio", "sound_pack", use_sound_pack ? "1" : "0");
 		ini_put(cfg, "audio", "menu_theme", "" + menu_theme);
 		ini_put(cfg, "survivors", "chat", "" + bot_talk);
-		ini_put(cfg, "survivors", "language", "" + bot_language);
 		ini_put(cfg, "survivors", "skill", "" + bot_skill);
 		ini_put(cfg, "speech", "use_sr", use_sr ? "1" : "0");
 		ini_put(cfg, "speech", "rate", "" + tts_rate);
 		ini_put(cfg, "speech", "voice", tts_voice_name);
 		ini_put(cfg, "controls", "turn_snap", "" + turn_snap_deg);
+		for (uint i = 0; i < belt.length(); i++)
+			ini_put(cfg, "quick_slots", "slot_" + i, belt[i]);
 		ini_put(cfg, "keybinds", "schema_version", "" + KEYBIND_SCHEMA_VERSION);
-		for (uint i = 0; i < keybinds.length(); i++) {
-			ini_put(cfg, "keybinds", keybinds[i].action, "" + keybinds[i].key);
-		}
+		ini_put(cfg, "controls", "layout", arrow_layout ? "arrows" : "wildlands");
+		for (uint i = 0; i < keybinds.length(); i++)
+			ini_put(cfg, arrow_layout ? "arrow_keys" : "keybinds", keybinds[i].action, "" + keybinds[i].key);
+		for (uint i = 0; i < other_keys.length(); i++)
+			ini_put(cfg, arrow_layout ? "keybinds" : "arrow_keys", other_keys[i].action, "" + other_keys[i].key);
 		ini_put(cfg, "network", "custom_host", custom_host);
 		ini_put(cfg, "network", "custom_port", "" + custom_port);
 		ini_put(cfg, "player", "tutorial_done", tutorial_done ? "1" : "0");

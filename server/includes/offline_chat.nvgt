@@ -18,13 +18,11 @@ void survivor_reply(ServerCtx@ ctx, PlayerSession@ human, const string&in scope,
 		if (@recipient == null || @recipient.survivor == null) return;
 		@memory = recipient.survivor.whisper;
 	}
-	bool sv = conversation_language(ctx, memory, words, text);
-	if (scope == "ooc") ctx.swedish_chat = sv;
 	string topic = talk_topic(words);
 	if (memory.questions.length() > 0 && (now > memory.answer_by || !survivor_available(human, ctx.find_session_by_name(memory.host), scope)))
 		memory.questions.resize(0);
 	int choice = quiz_choice(memory, words);
-	if (memory.questions.length() > 0 && (choice >= 0 || mentions(words, {"cancel", "avbryt", "repeat", "upprepa", "avsluta fragesporten"})))
+	if (!topic.starts_with("fetch") && !topic.starts_with("guide") && memory.questions.length() > 0 && (choice >= 0 || mentions(words, {"cancel", "repeat", "repeat question"})))
 		topic = "quiz";
 	string address = topic == "quiz" && memory.questions.length() > 0 ? memory.host : target;
 	PlayerSession@ bot = conversation_voice(ctx, human, words, topic, scope, address, now);
@@ -32,18 +30,20 @@ void survivor_reply(ServerCtx@ ctx, PlayerSession@ human, const string&in scope,
 	bool follow_up = topic == "more" && memory.recent(now) && memory.speaker == bot.name;
 	if (follow_up) {
 		topic = memory.subject;
+		if (topic.starts_with("fetch")) topic = "fetch_status";
+		if (topic.starts_with("guide")) topic = "guide_status";
 		// Never repeat an action or a gift in response to "more".
 		if (topic == "share" || topic == "stay" || topic == "follow" || topic == "quiz" || topic == "") topic = "chat";
 	}
 	bool repeat_topic = topic == memory.subject && memory.recent(now) && memory.speaker == bot.name;
 	string answer;
-	if (topic == "quiz") answer = quiz_reply(memory, bot, words, choice, sv, now);
-	else answer = interest_reply(memory, words, topic, sv);
+	if (topic == "quiz") answer = quiz_reply(memory, bot, words, choice, now);
+	else answer = interest_reply(memory, words, topic);
 	if (answer == "") {
-		answer = conversation_answer(ctx, human, bot, topic, follow_up || repeat_topic, sv, now, memory.turns);
-		if (answer == memory.last_answer && topic != "share" && topic != "follow" && topic != "stay") {
-			if (repeat_topic && !follow_up) answer = conversation_answer(ctx, human, bot, topic, false, sv, now, memory.turns);
-			if (answer == memory.last_answer) answer = (sv ? "Fortfarande samma här. " : "Still the same here. ") + answer;
+		answer = conversation_answer(ctx, human, bot, topic, follow_up || repeat_topic, now, memory.turns);
+		if (answer == memory.last_answer && !topic.starts_with("fetch") && !topic.starts_with("guide") && topic != "share" && topic != "follow" && topic != "stay") {
+			if (repeat_topic && !follow_up) answer = conversation_answer(ctx, human, bot, topic, false, now, memory.turns);
+			if (answer == memory.last_answer) answer = "Still the same here. " + answer;
 		}
 	}
 	clear_background_talk(ctx);
@@ -55,7 +55,6 @@ void survivor_reply(ServerCtx@ ctx, PlayerSession@ human, const string&in scope,
 	}
 	queue_talk(ctx, bot, channel, answer, due);
 	memory.turns++;
-	memory.swedish = sv;
 	memory.last_answer = answer;
 	ctx.quiet_until = due + 13000;
 	if (topic != "thanks" && topic != "laugh" && topic != "quiz") {
@@ -66,10 +65,10 @@ void survivor_reply(ServerCtx@ ctx, PlayerSession@ human, const string&in scope,
 	if (scope != "ooc" || ctx.talk_level < 2 || repeat_topic || follow_up) return;
 	// Let another player join a useful thread. PMs always stay one-to-one.
 	string comment;
-	if (topic == "pk") comment = sv ? "Testa spjut först. Räckvidden hjälper om du spelar på ljud." : "Try a spear first. That little bit of extra reach helps when aiming by ear.";
-	else if (topic == "fish" && human.count_item("fishing_rod") > 0) comment = sv ? "Ett tips till. Rör du dig går linan av." : "One more thing. Moving will break the line.";
-	else if (topic == "hello" && memory.turns == 1) comment = sv ? "Hej från %z! Jag är också här." : "Hello from %z! I'm here too.";
-	else if (topic == "music") comment = sv ? "Jag röstar på något med riktigt bra bas." : "My vote's for something with a good bass line.";
+	if (topic == "pk") comment = "Try a spear first. That little bit of extra reach helps when aiming by ear.";
+	else if (topic == "fish" && human.count_item("fishing_rod") > 0) comment = "One more thing. Moving will break the line.";
+	else if (topic == "hello" && memory.turns == 1) comment = "Hello from %z! I'm here too.";
+	else if (topic == "music") comment = "My vote's for something with a good bass line.";
 	if (comment != "") {
 		PlayerSession@ second = conversation_voice(ctx, human, "", topic, "ambient", "", now);
 		if (@second != null && @second != @bot)
@@ -78,7 +77,6 @@ void survivor_reply(ServerCtx@ ctx, PlayerSession@ human, const string&in scope,
 }
 
 void start_camp_chat(ServerCtx@ ctx, PlayerSession@ human, uint64 now) {
-	bool sv = ctx.swedish_chat;
 	// Draw without replacement, so an entire set plays before a repeat.
 	if (ctx.scene_bag.length() == 0) {
 		for (uint i = 0; i < camp_chats.length(); i++) ctx.scene_bag.insert_last(int(i));
@@ -93,8 +91,8 @@ void start_camp_chat(ServerCtx@ ctx, PlayerSession@ human, uint64 now) {
 		PlayerSession@ b = ctx.find_session_by_name(scene[1]);
 		if (!survivor_available(human, a, "ambient") || !survivor_available(human, b, "ambient")) continue;
 		ctx.previous_scene = index;
-		queue_talk(ctx, a, "ooc", scene[sv ? 2 : 3], now + 150, true);
-		queue_talk(ctx, b, "ooc", scene[sv ? 4 : 5], now + uint64(random(4800, 7200)), true);
+		queue_talk(ctx, a, "ooc", scene[2], now + 150, true);
+		queue_talk(ctx, b, "ooc", scene[3], now + uint64(random(4800, 7200)), true);
 		return;
 	}
 }
@@ -112,19 +110,18 @@ void survivor_milestone(ServerCtx@ ctx, PlayerSession@ human, int flag) {
 		break;
 	}
 	if (@witness == null) return;
-	bool sv = ctx.swedish_chat;
 	string msg;
-	if (flag == TASK_FISH) msg = sv ? "Så där ja! Grilla den innan du säljer den så får du mer betalt." : "Nice catch! Grill it before selling for a better price.";
-	if (flag == TASK_ROD) msg = sv ? "Snyggt spö. Jag brukar vänta på det korta klicket efter kastet." : "Nice rod. I wait for the short click after the cast.";
-	if (flag == TASK_BUILD) msg = sv ? "Första bygget! Nu börjar det likna ett läger." : "First build! Starting to look like a camp.";
-	if (flag == TASK_ARENA) msg = sv ? "GG! Grattis till din första seger." : "GG! Congratulations on your first win.";
-	if (flag == TASK_RELAY) msg = sv ? "Alla fem i gång. Det var en rejäl vandring." : "All five online. That was quite a hike.";
+	if (flag == TASK_FISH) msg = "Nice catch! Grill it before selling for a better price.";
+	if (flag == TASK_ROD) msg = "Nice rod. I wait for the short click after the cast.";
+	if (flag == TASK_BUILD) msg = "First build! Starting to look like a camp.";
+	if (flag == TASK_ARENA) msg = "GG! Congratulations on your first win.";
+	if (flag == TASK_RELAY) msg = "All five online. That was quite a hike.";
 	if (msg != "") queue_talk(ctx, witness, "ooc", msg, ctx.world_ms + 2700, true);
 }
 
 void conversation_tick(ServerCtx@ ctx, PlayerSession@ human, uint64 now) {
 	if (@human == null || !human.authed) return;
-	bool focus = (human.last_hurt > 0 && now < human.last_hurt + 6000) || human.fish_bite > 0 ||
+	bool focus = @ctx.walk != null || (human.last_hurt > 0 && now < human.last_hurt + 6000) || human.fish_bite > 0 ||
 		(human.duel_opponent != "" && now < human.duel_until_ms) ||
 		(@human.arena != null && ctx.player_map(human).round_end > now);
 	if (ctx.talk_level < 2 || focus) clear_background_talk(ctx);

@@ -222,6 +222,8 @@ class ChatLine {
 	}
 }
 
+#include "chat_tools.nvgt"
+
 void submit_chat_line(NetClient@ nc, const string&in input, bool ooc) {
 	string msg = input.trim_whitespace();
 	// A pasted /pm, /r or /team belongs in the command editor even when
@@ -241,26 +243,50 @@ void run_modal_chat_input(NetClient@ nc, const string&in prefill = "", bool ooc 
 	g_audio.play_ui_cue("ui/chat_open.ogg", 0.75f);
 	ChatLine line;
 	line.set(prefill);
+	ChatCompletion completion;
+	ChatReview review;
+	review.channel = ooc ? BUF_OOC : BUF_CHAT;
+	nc.request_who(false);
+	timer last_send;
+	bool sent = false;
 	string[]@ history = ooc ? nc.ooc_history : nc.chat_history;
 	uint pos = history.length();
 	string draft = prefill;
 	if (prefill.length() > 0) say("Chat. " + prefill, true);
-	else say(ooc ? "OOC. Type a message. Enter to send, Escape to cancel." : "Chat. Type a message or slash command.", true);
+	else say(ooc ? "OOC. Enter sends. F1 for editing help." : "Chat. Type a message or slash command. F1 for editing help.", true);
 	get_characters();
 
 	while (nc.state == CONN_READY) {
 		wait(5);
-		nc.pump();
+		pump_menu_net(nc);
 		if (nc.state != CONN_READY) return;
 		bool ctrl = (key_down(KEY_LCTRL) || key_down(KEY_RCTRL)) && !key_down(KEY_RALT);
+		bool shift = key_down(KEY_LSHIFT) || key_down(KEY_RSHIFT);
 		string typed = get_characters();
+		if (key_pressed(KEY_F1)) {
+			say("Tab completes a name or command. Shift Tab reverses. Shift Up or Down reads incoming messages. F2 switches the review channel only. Control Up or Down recalls drafts. Control Enter sends a public line and keeps typing. Escape closes.", true);
+			continue;
+		}
+		if (key_pressed(KEY_F2)) { say(review.switch_channel(), true); continue; }
+		if (key_pressed(KEY_TAB)) { say(completion.complete(nc, line, shift), true); continue; }
 		if (key_pressed(KEY_ESCAPE)) {
 			g_audio.play_ui_cue("ui/chat_close.ogg", 0.75f);
 			say("Chat cancelled.", true);
 			return;
 		}
-		if (key_pressed(KEY_RETURN)) {
+		if (key_pressed(KEY_RETURN) || key_pressed(KEY_NUMPAD_ENTER)) {
+			bool keep = ctrl && !line.value.trim_whitespace().starts_with("/") && line.value.trim_whitespace() != "";
+			if (sent && last_send.elapsed < CHAT_RATE_LIMIT_MS) {
+				say("Wait a moment. Your draft is still here.", true);
+				continue;
+			}
 			submit_chat_line(nc, line.value, ooc);
+			if (keep) {
+				sent = true; last_send.restart();
+				line.set(""); draft = ""; pos = history.length();
+				completion.clear(); @review.current = null;
+				continue;
+			}
 			return;
 		}
 		if (ctrl && key_pressed(KEY_V)) {
@@ -291,6 +317,7 @@ void run_modal_chat_input(NetClient@ nc, const string&in prefill = "", bool ooc 
 		if (key_pressed(KEY_END)) { line.cursor = line.value.length(); say("End", true); continue; }
 		bool up = key_pressed(KEY_UP);
 		if (up || key_pressed(KEY_DOWN)) {
+			if (shift) { say(review.read(up), true); continue; }
 			if (ctrl) {
 				if (pos == history.length()) draft = line.value;
 				if (up && pos > 0) pos--;

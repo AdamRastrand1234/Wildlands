@@ -3,8 +3,7 @@
 #include "survivors.nvgt"
 
 string talk_words(const string&in raw) {
-	string s = raw.replace("Å", "a", true).replace("Ä", "a", true).replace("Ö", "o", true);
-	s = s.lower().replace("å", "a", true).replace("ä", "a", true).replace("ö", "o", true);
+	string s = raw.lower();
 	string[] punctuation = {".", ",", "?", "!", "@", ":", ";", "(", ")", "-", "/", "_", "'", "\""};
 	for (uint i = 0; i < punctuation.length(); i++) s = s.replace(punctuation[i], " ", true);
 	while (s.find("  ") >= 0) s = s.replace("  ", " ", true);
@@ -17,69 +16,73 @@ bool mentions(const string&in line, const string[]@ words) {
 }
 
 string talk_topic(const string&in words) {
-	if (mentions(words, {"quiz", "fragesport", "trivia", "fragesallskap", "fraga mig nagot", "ask me a question"})) return "quiz";
-	if (mentions(words, {"do you remember", "what do i like", "my favourite", "my favorite", "vad gillar jag", "minns du", "kommer du ihag", "vad tycker jag om"})) return "recall";
-	if (mentions(words, {"keys", "keyboard", "controls", "keybindings", "keybinds", "tangenter", "tangentbord", "kommandon", "kortkommandon"})) return "keys";
-	if (mentions(words, {"save", "autosave", "save game", "spara", "sparas", "sparar"})) return "save";
-	if (mentions(words, {"hur mar ni", "hur ar det", "hur har du det", "how are things", "how was your day", "you okay"})) return "mood";
-	if (mentions(words, {"i m good", "i m fine", "i am fine", "doing well", "pretty good", "great thanks", "mar bra", "javligt bra", "det ar bra", "bara bra", "helt okej", "tack bra", "toppen"})) return "happy";
-	if (mentions(words, {"i m tired", "rough day", "i m sad", "not great", "bad day", "not so good", "mar daligt", "inte sa bra", "daligt", "trott", "ledsen", "jobbig dag", "jobbigt"})) return "tired";
-	if (mentions(words, {"weekend", "saturday", "sunday", "helg", "helgen", "lordag", "sondag", "fredag", "ikvall", "tonight"})) return "weekend";
-	if (mentions(words, {"film", "filmer", "movie", "movies", "series", "tv", "serier", "bio", "podcast", "podd", "serie"})) return "cinema";
-	if (mentions(words, {"work today", "at work", "study", "school", "college", "jobbet", "jobbar", "pluggar", "skolan", "skola", "studier"})) return "work";
-	if (mentions(words, {"favourite food", "favorite food", "pizza", "sushi", "pasta", "tacos", "favoritmat", "middag", "lunch", "frukost", "dinner"})) return "dinner";
-	if (mentions(words, {"haha", "hahaha", "hehe", "lol", "lmao", "hahah", "asg", "skratt", "hihi"})) return "laugh";
-	if (mentions(words, {"jazz", "metal", "hardrock", "pop", "rockmusik", "hip hop", "hiphop", "blues", "klassisk musik", "i like rock", "gillar rock"})) return "music";
-	if (mentions(words, {"no thanks", "nope", "no", "nej tack", "nej", "nepp", "nja"})) return "no";
-	if (mentions(words, {"can i help", "need anything", "any work", "request", "favour", "favor", "errand", "job", "behover du", "kan jag hjalpa", "tjanst", "arende", "jobb", "har du ett uppdrag", "har du nagot uppdrag"})) return "favour";
-	if (mentions(words, {"stop following", "stay here", "wait here", "sluta folja", "stanna har", "stanna", "vanta har"})) return "stay";
-	if (mentions(words, {"follow me", "come with me", "join me", "folj mig", "hang med", "folj med"})) return "follow";
-	if (mentions(words, {"where are you", "where r u", "var ar du", "vart ar du", "var finns du", "position"})) return "location";
-	if (mentions(words, {"where am i", "lost", "vilse", "var ar jag", "vart ar jag"})) return "lost";
-	if (mentions(words, {"how are you", "how s it going", "hur mar du", "hur ar laget", "laget", "hur gar det"})) return "mood";
-	if (mentions(words, {"what are you doing", "what s up", "vad gor du", "vad hander", "vad gor ni", "busy"})) return "activity";
-	if (mentions(words, {"who are you", "who r u", "vem ar du", "vilka ar ni", "bot", "bots", "botar"})) return "identity";
-	if (mentions(words, {"give me food", "share food", "some berries", "fa mat", "fa bar", "ge mig mat", "ge mig bar"})) return "share";
-	if (mentions(words, {"gg", "ggs", "good game", "bra match", "bra spelat", "well played", "wp"})) return "gg";
-	if (mentions(words, {"bow", "archer", "arrow", "arrows", "pilbage", "bage", "pilar", "skjuta"})) return "bow";
-	if (mentions(words, {"fight", "fighting", "pk", "arena", "pvp", "arenan", "arenor", "battle", "slass", "strid", "duel", "duell"})) return "pk";
-	if (mentions(words, {"rod", "fishing rod", "fiskespo", "spo", "fiskespot"})) return "rod";
-	if (mentions(words, {"fish", "fishing", "bite", "fiska", "fiske", "fisk", "napp", "fiskar"})) return "fish";
-	if (mentions(words, {"water", "thirsty", "drink", "flask", "vatten", "torstig", "dricka", "flaska"})) return "water";
-	if (mentions(words, {"warm", "cold", "freezing", "kall", "kallt", "fryser", "varme", "warmth", "coat", "jacka"})) return "cold";
-	if (mentions(words, {"food", "hungry", "eat", "cook", "cooking", "mat", "hungrig", "ata", "laga", "berries", "bar"})) return "food";
-	if (mentions(words, {"heal", "health", "bandage", "fracture", "broke", "healing", "lak", "skadad", "halsa", "benbrott"})) return "heal";
-	if (mentions(words, {"craft", "crafting", "build", "building", "bygga", "bygger", "crafta", "tillverka", "fire", "eld"})) return "build";
-	if (mentions(words, {"trade", "buy", "sell", "shop", "coins", "market", "handel", "kopa", "salja", "mynt", "affar"})) return "trade";
-	if (mentions(words, {"wood", "tree", "trees", "tra", "ved", "trad", "driftwood", "drivved"})) return "wood";
-	if (mentions(words, {"reeds", "reed", "vass"})) return "reeds";
-	if (mentions(words, {"stone", "rock", "sten", "stenar"})) return "stone";
-	if (mentions(words, {"iron", "iron ore", "mine", "jarn", "malm", "gruva", "pickaxe"})) return "iron";
-	if (mentions(words, {"quest", "journal", "signals", "signal", "beacons", "uppdrag", "dagbok", "fyr", "mast", "signaler"})) return "signal";
-	if (mentions(words, {"rain", "night", "weather", "regn", "regnar", "natt", "vader", "vadret"})) return "weather";
-	if (mentions(words, {"travel", "map", "maps", "portal", "resa", "karta", "kartor", "reser", "hamn", "harbour", "saltwind", "pass", "vault", "basin", "marsh"})) return "travel";
-	if (mentions(words, {"track", "tracker", "radar", "sparning", "spararen", "hitta", "orientation"})) return "tracker";
-	if (mentions(words, {"music", "musiken", "musik", "song", "band", "playlist", "lat", "lyssnar"})) return "music";
-	if (mentions(words, {"headphones", "audio", "sound", "sounds", "horlurar", "ljud", "ljudet", "volym"})) return "sound";
-	if (mentions(words, {"coffee", "tea", "kaffe", "te", "fika"})) return "coffee";
-	if (mentions(words, {"games", "game", "spel", "spelar", "gaming"})) return "games";
-	if (mentions(words, {"joke", "jokes", "funny", "skamt", "vits", "roligt", "kul"})) return "joke";
-	if (mentions(words, {"thanks", "thx", "thank you", "ty", "tack", "tackar"})) return "thanks";
-	if (mentions(words, {"bye", "later", "gn", "goodnight", "hejda", "hej da", "ses", "godnatt"})) return "bye";
-	if (mentions(words, {"new", "newbie", "help", "start", "tips", "ny", "hjalp", "borja", "kontroller"})) return "help";
-	if (mentions(words, {"hi", "hey", "hello", "yo", "sup", "hiya", "hej", "hejsan", "tja", "halla", "tjena", "god morgon", "god kvall"})) return "hello";
-	if (mentions(words, {"what else", "tell me more", "more", "where", "how", "why", "yes", "ok", "yeah", "mer", "var", "hur", "varfor", "beratta", "ja", "okej", "sen", "sedan"})) return "more";
+	string walk = guide_topic(words);
+	if (walk != "") return walk;
+	if (mentions(words, {"quiz", "trivia", "ask me a question", "quiz me"})) return "quiz";
+	if (mentions(words, {"do you remember", "what do i like", "my favourite", "my favorite", "remember me"})) return "recall";
+	if (mentions(words, {"keys", "keyboard", "controls", "keybindings", "keybinds", "commands", "hotkeys", "shortcuts"})) return "keys";
+	if (mentions(words, {"save", "autosave", "save game", "saving"})) return "save";
+	if (mentions(words, {"how are things", "how was your day", "you okay", "how are you", "how s it going", "you alright"})) return "mood";
+	if (mentions(words, {"i m good", "i m fine", "i am fine", "doing well", "pretty good", "great thanks", "amazing", "feeling good"})) return "happy";
+	if (mentions(words, {"i m tired", "rough day", "i m sad", "not great", "bad day", "not so good", "exhausted"})) return "tired";
+	if (mentions(words, {"weekend", "saturday", "sunday", "tonight", "friday"})) return "weekend";
+	if (mentions(words, {"film", "movie", "movies", "series", "tv", "podcast", "tv show", "cinema"})) return "cinema";
+	if (mentions(words, {"work today", "at work", "study", "school", "college", "homework"})) return "work";
+	if (mentions(words, {"favourite food", "favorite food", "pizza", "sushi", "pasta", "tacos", "dinner", "lunch", "breakfast"})) return "dinner";
+	if (mentions(words, {"haha", "hahaha", "hehe", "lol", "lmao", "hahah", "rofl"})) return "laugh";
+	if (mentions(words, {"jazz", "metal", "hardrock", "pop", "hip hop", "hiphop", "blues", "classical music", "i like rock", "music", "song", "band", "playlist"})) return "music";
+	if (mentions(words, {"no thanks", "nope", "no"})) return "no";
+	if (mentions(words, {"can i help", "need anything", "any work", "request", "favour", "favor", "errand", "job", "can i do for you", "need a hand"})) return "favour";
+	if (mentions(words, {"stop following", "stay here", "wait here", "leave me alone", "stop following me"})) return "stay";
+	if (mentions(words, {"follow me", "come with me", "join me", "walk with me", "come here", "tag along"})) return "follow";
+	if (mentions(words, {"where are you", "where r u", "your position", "your location"})) return "location";
+	if (mentions(words, {"where am i", "lost", "my position", "my location"})) return "lost";
+	if (mentions(words, {"what are you doing", "what s up", "busy", "what are you up to"})) return "activity";
+	if (mentions(words, {"who are you", "who r u", "bot", "bots"})) return "identity";
+	string pickup = fetch_topic(words);
+	if (pickup != "") return pickup;
+	if (mentions(words, {"give me food", "share food", "some berries", "can i have a berry"})) return "share";
+	if (mentions(words, {"gg", "ggs", "good game", "well played", "wp"})) return "gg";
+	if (mentions(words, {"what can i make", "what can i craft", "ready recipes", "what can i build", "craft right now"})) return "ready";
+	if (mentions(words, {"hands", "left hand", "right hand", "holding", "swap hands", "use both", "combine", "in my hand"})) return "hands";
+	if (mentions(words, {"quick slot", "quick slots", "shortcut bar", "belt", "hotbar", "bind an item"})) return "belt";
+	if (mentions(words, {"look around", "scan", "nearby", "what s here", "surroundings", "terrain", "what is here"})) return "scan";
+	if (mentions(words, {"rest", "sleep", "sit down", "sit", "sleeping"})) return "rest";
+	if (mentions(words, {"inventory", "pack", "equipment", "backpack"})) return "gear";
+	if (mentions(words, {"gestures", "gesture", "clap", "whistle", "yawn"})) return "gesture";
+	string item_topic = field_topic(words);
+	if (item_topic != "") return item_topic;
+	if (mentions(words, {"cast net", "net", "nets"})) return "net";
+	if (mentions(words, {"shield", "buckler", "guard", "block"})) return "shield";
+	if (mentions(words, {"bow", "archer", "arrow", "arrows"})) return "bow";
+	if (mentions(words, {"fight", "fighting", "pk", "arena", "pvp", "battle", "duel", "duels", "swordfight"})) return "pk";
+	if (mentions(words, {"rod", "fishing rod"})) return "rod";
+	if (mentions(words, {"fish", "fishing", "bite", "fishes"})) return "fish";
+	if (mentions(words, {"water", "thirsty", "drink", "flask", "stream", "thirst"})) return "water";
+	if (mentions(words, {"warm", "cold", "freezing", "warmth", "coat", "chilly"})) return "cold";
+	if (mentions(words, {"food", "hungry", "eat", "cook", "cooking", "berries", "hunger"})) return "food";
+	if (mentions(words, {"heal", "health", "bandage", "fracture", "broke", "healing", "injured", "heal me"})) return "heal";
+	if (mentions(words, {"fuel", "add wood", "relight", "fire went out"})) return "fuel";
+	if (mentions(words, {"craft", "crafting", "build", "building", "fire", "campfire"})) return "build";
+	if (mentions(words, {"trade", "buy", "sell", "shop", "coins", "market", "money", "buying"})) return "trade";
+	if (mentions(words, {"wood", "tree", "trees", "driftwood"})) return "wood";
+	if (mentions(words, {"reeds", "reed"})) return "reeds";
+	if (mentions(words, {"stone", "rock", "rocks", "stones"})) return "stone";
+	if (mentions(words, {"iron", "iron ore", "mine", "pickaxe"})) return "iron";
+	if (mentions(words, {"quest", "journal", "signals", "signal", "beacons", "relay"})) return "signal";
+	if (mentions(words, {"rain", "night", "weather", "storm", "raining"})) return "weather";
+	if (mentions(words, {"travel", "map", "maps", "portal", "harbour", "saltwind", "pass", "vault", "basin", "marsh", "harbor", "gate"})) return "travel";
+	if (mentions(words, {"track", "tracker", "radar", "orientation", "waypoint", "landmarks", "sonar"})) return "tracker";
+	if (mentions(words, {"headphones", "audio", "sound", "sounds", "volume"})) return "sound";
+	if (mentions(words, {"coffee", "tea", "hot chocolate"})) return "coffee";
+	if (mentions(words, {"games", "game", "gaming", "playing"})) return "games";
+	if (mentions(words, {"joke", "jokes", "funny", "make me laugh"})) return "joke";
+	if (mentions(words, {"thanks", "thx", "thank you", "ty", "cheers"})) return "thanks";
+	if (mentions(words, {"bye", "later", "gn", "goodnight", "see you", "goodbye"})) return "bye";
+	if (mentions(words, {"new", "newbie", "help", "start", "tips", "beginner", "first time"})) return "help";
+	if (mentions(words, {"hi", "hey", "hello", "yo", "sup", "hiya", "good morning", "good evening", "greetings"})) return "hello";
+	if (mentions(words, {"what else", "tell me more", "more", "where", "how", "why", "yes", "ok", "yeah", "and then", "what next", "then what", "go on", "how so"})) return "more";
 	return "chat";
-}
-
-bool conversation_language(ServerCtx@ ctx, TalkMemory@ memory, const string&in words, const string&in raw) {
-	if (ctx.chat_language != 0) return ctx.chat_language == 2;
-	if (raw.find("Å") >= 0 || raw.find("Ä") >= 0 || raw.find("Ö") >= 0 || raw.find("å") >= 0 || raw.find("ä") >= 0 || raw.find("ö") >= 0 ||
-		mentions(words, {"hej", "hejsan", "tjena", "tja", "hejda", "halla", "tack", "var", "jag", "min", "mitt", "med", "du", "ni", "vad", "hur", "kan", "vill", "vi", "en", "ar", "det", "bra", "ja", "mer", "fiska", "vatten", "kaffe", "musik", "nej", "vass", "tjena", "gillar", "hur", "fika"}))
-		return true;
-	else if (mentions(words, {"hi", "hello", "hey", "i", "me", "my", "you", "can", "the", "what", "how", "where", "yes", "thanks", "help", "more", "please", "fishing", "music", "coffee"}))
-		return false;
-	return memory.turns > 0 ? memory.swedish : ctx.swedish_chat;
 }
 
 bool survivor_available(PlayerSession@ human, PlayerSession@ bot, const string&in scope) {
@@ -97,7 +100,7 @@ PlayerSession@ conversation_voice(ServerCtx@ ctx, PlayerSession@ human, const st
 		PlayerSession@ named = ctx.find_session_by_name(target);
 		return survivor_available(human, named, scope) ? named : null;
 	}
-	bool nearby = topic == "follow" || topic == "stay" || topic == "share" || topic == "favour";
+	bool nearby = topic.starts_with("guide") || topic.starts_with("fetch") || topic == "follow" || topic == "stay" || topic == "share" || topic == "favour";
 	TalkMemory@ memory = ctx.channel_memory(scope);
 	bool recent = memory.recent(now);
 	PlayerSession@ best;
@@ -115,6 +118,9 @@ PlayerSession@ conversation_voice(ServerCtx@ ctx, PlayerSession@ human, const st
 		int weight = random(0, 15);
 		if (bot.current_map == human.current_map) weight += nearby ? 80 : 7;
 		if (@bot.arena != null) weight += topic == "pk" || topic == "gg" || topic == "bow" ? 13 : -9;
+		if ((topic == "fetch_cancel" || topic == "fetch_status") && bot.survivor.order != "") weight += 160;
+		if (topic.starts_with("guide") && @ctx.walk != null && ctx.walk.guide == bot.name) weight += 160;
+		if ((topic.starts_with("guide:") || topic.starts_with("fetch:")) && bot.survivor.follows == human.name) weight += 30;
 		if (topic == "stay" && bot.survivor.follows == human.name) weight += 100;
 		if (topic == "share" && get_2d_distance(human.x, human.y, bot.x, bot.y) <= 3 && bot.count_item("berries") > 0) weight += 20;
 		if (topic == "fish" && bot.name == "Jun") weight += 22;
@@ -135,39 +141,40 @@ void queue_talk(ServerCtx@ ctx, PlayerSession@ bot, const string&in scope, const
 	PendingTalk msg;
 	msg.speaker = bot.name;
 	msg.scope = scope;
-	msg.text = strip_control_chars(line, MAX_CHAT_LEN);
+	msg.text = strip_control_chars(@ctx.local_key_hint == null ? line : ctx.local_key_hint(line), MAX_CHAT_LEN);
 	msg.due = due;
 	msg.ambient = ambient;
 	ctx.conversations.insert_last(msg);
 	bot.survivor.next_speak = due + 12000;
 }
 
-string share_with_player(ServerCtx@ ctx, PlayerSession@ bot, PlayerSession@ human, bool sv, uint64 now) {
-	if (@bot.arena != null || @human.arena != null) return sv ? "Inga mellanmål i arenan, tyvärr." : "Can't pass snacks around in an arena.";
+string share_with_player(ServerCtx@ ctx, PlayerSession@ bot, PlayerSession@ human, uint64 now) {
+	if (@bot.arena != null || @human.arena != null) return "Can't pass snacks around in an arena.";
 	if (human.current_map != bot.current_map || get_3d_distance(bot.x, bot.y, bot.z, human.x, human.y, human.z) > 3 ||
 		ctx.player_map(bot).map.segment_occluded(bot.x, bot.y, bot.z + 1, human.x, human.y, human.z + 1))
-		return (sv ? "Kom närmare. Jag står i " : "Come a bit closer. I'm in ") + ctx.player_map(bot).map.zone_name_at(bot.x, bot.y, bot.z) + ".";
-	if (bot.count_item("berries") == 0 || now < bot.survivor.next_gift) return sv ? "Jag behöver resten till vägen hem." : "Saving the rest for the walk back.";
-	if (!human.add_item("berries", 1)) return sv ? "Din ryggsäck är full." : "Your pack is full.";
+		return "Come a bit closer. I'm in " + ctx.player_map(bot).map.zone_name_at(bot.x, bot.y, bot.z) + ".";
+	if (bot.count_item("berries") <= (bot.survivor.order == "berries" ? bot.survivor.cargo : 0) || now < bot.survivor.next_gift) return "Saving the rest for the walk back.";
+	if (!human.add_item("berries", 1)) return "Your pack is full.";
 	bot.remove_item("berries", 1);
 	bot.survivor.next_gift = now + 45000;
 	ctx.send_inv(human);
 	ctx.send_sfx_to(human, "self", "world/trade.ogg", human.x, human.y, human.z);
-	return sv ? "Varsågod, jag lade ett bär i din ryggsäck." : "There you go. One more berry in your pack.";
+	return "There you go. One more berry in your pack.";
 }
 
-string companion_order(ServerCtx@ ctx, PlayerSession@ bot, PlayerSession@ human, bool follow, bool sv) {
-	if (@bot.arena != null || @human.arena != null) return sv ? "Jag håller mig till arenan under matchen." : "Staying in the arena for this match.";
+string companion_order(ServerCtx@ ctx, PlayerSession@ bot, PlayerSession@ human, bool follow) {
+	if (@bot.arena != null || @human.arena != null) return "Staying in the arena for this match.";
+	if (@ctx.walk != null && ctx.walk.guide == bot.name) end_walk(ctx);
 	if (!follow) {
 		bot.survivor.follow("");
 		bot.input_mask = 0;
-		return sv ? "Okej, jag går tillbaka till mina rundor." : "All right, back to my rounds.";
+		return "All right, back to my rounds.";
 	}
-	if (bot.current_map != human.current_map) return (sv ? "Vi behöver vara på samma karta. Jag är i " : "Meet me on my map first. I'm in ") + ctx.player_map(bot).map.name + ".";
+	if (bot.current_map != human.current_map) return "Meet me on my map first. I'm in " + ctx.player_map(bot).map.name + ".";
 	for (uint i = 0; i < ctx.sessions.length(); i++) {
 		SurvivorMind@ b = ctx.sessions[i].survivor;
 		if (@b != null && b.follows == human.name) b.follow("");
 	}
 	bot.survivor.follow(human.name);
-	return sv ? "Jag följer dig. Säg stanna när du vill gå själv." : "I'll follow you. Say stay here to send me back.";
+	return "I'll follow you. Say stay here to send me back.";
 }

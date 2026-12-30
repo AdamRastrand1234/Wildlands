@@ -48,6 +48,10 @@ void init_std_menu(menu@ m, const string&in intro) {
 		m.open_sound = g_library.choose("ui/menu_open.ogg");
 		m.close_sound = g_library.choose("ui/menu_back.ogg");
 	}
+	if (g_audio_silent) {
+		m.open_sound = ""; m.close_sound = ""; m.select_sound = "";
+		m.edge_sound = ""; m.click_sound = ""; m.wrap_sound = "";
+	}
 	m.wrap = true;
 	m.focus_first_item = true;
 }

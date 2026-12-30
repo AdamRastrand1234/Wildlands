@@ -1,6 +1,14 @@
 // Semantic cue names are part of the world format. Every additional cue has
 // an equivalent in the small sound set that ships with the source tree.
 string stock_cue(const string&in cue) {
+	if (cue.starts_with("gestures/")) return "ui/msg_chat.ogg";
+	if (cue == "ui/look.ogg" || cue == "ui/look_on.ogg") return "ui/menu_select.ogg";
+	if (cue == "ui/look_off.ogg" || cue == "survival/stand.ogg") return "ui/menu_back.ogg";
+	if (cue == "survival/rest.ogg") return "ui/menu_select.ogg";
+	if (cue == "survival/bind.ogg" || cue == "survival/boil.ogg" || cue == "survival/grill.ogg") return "survival/craft_ok.ogg";
+	if (cue == "survival/fill_flask.ogg") return "survival/water_scoop.ogg";
+	if (cue.starts_with("survival/gather_")) return "survival/forage_berry.ogg";
+	if (cue == "world/net.ogg") return "survival/water_scoop.ogg";
 	if (cue.starts_with("hands/")) return "ui/menu_select.ogg";
 	if (cue.starts_with("music/library_")) return "music/menu_theme.ogg";
 	if (cue == "ui/msg_ooc.ogg") return "ui/msg_chat.ogg";

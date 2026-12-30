@@ -8,8 +8,10 @@ The 33 banks contain **7,985 recordings** and **four small metadata files**. The
 
 - Start **Learn Game Sounds** from the main menu or pause screen and select the library. You can also open it in **Settings**. Search part of a filename, use the arrows to browse results and press **Enter** to preview a recording. Results are paged in groups of 60. The menu music fades out during previews.
 - **Settings** lets you select the sound pack, the built-in cues and several menu music choices including silence. The library remains searchable even with built-in gameplay sounds selected.
-- Gameplay uses cue names. `client/includes/sound_library.nvgt` maps 157 cues to available recordings. Variants rotate for steps, weather, animals and actions. Missing cues fall back individually to the built-in library. Extra recordings are available for preview without being triggered during play.
+- Gameplay uses cue names. `client/includes/sound_library.nvgt` maps 184 cues to available recordings. Variants rotate for steps, weather, animals and actions. Missing cues fall back individually to the built-in library. Extra recordings are available for preview without being triggered during play.
 - The server sends a cue identifier and position. Only the local client resolves it to a recording. A remote map cannot name an arbitrary entry in a bank.
+
+The cast net, resting and standing, hand tools, gestures, survey and cursor all have dedicated cues. Cooking over a fire distinguishes boiling from grilling. Reeds, herbs, wood, shells, fruit and stone have different gathering sounds. A walking guide whistles from their actual position when they wait. A built fire stops looping when it goes out and begins again when relit. Adding fuel to a burning fire leaves its loop running.
 
 ## Mix and direction
 

@@ -166,9 +166,8 @@ void deliver_favour(ServerCtx@ ctx, PlayerSession@ ps, const string&in name) {
 	if (idx < 0) return;
 	uint i = uint(idx);
 	AccountRecord@ a = ps.account;
-	bool sv = ctx.swedish_chat;
 	if ((a.local.favours & (1 << i)) != 0) {
-		ctx.send_speech(ps, MBUF_SOCIAL, false, bot.name + ". " + (sv ? favour_thanks_sv[i] : favour_thanks[i]));
+		ctx.send_speech(ps, MBUF_SOCIAL, false, bot.name + ". " + (favour_thanks[i]));
 		return;
 	}
 	if (a.has_blocked(bot.name.lower()) || ps.duel_opponent != "" || bot.current_map != ps.current_map ||
@@ -178,7 +177,7 @@ void deliver_favour(ServerCtx@ ctx, PlayerSession@ ps, const string&in name) {
 		return;
 	}
 	if (!ps.remove_item(favour_goods[i], favour_qty[i])) {
-		ctx.send_speech(ps, MBUF_SOCIAL, false, bot.name + ". " + (sv ? favour_requests_sv[i] : favour_requests[i]));
+		ctx.send_speech(ps, MBUF_SOCIAL, false, bot.name + ". " + (favour_requests[i]));
 		return;
 	}
 	a.local.favours |= 1 << i;
@@ -189,9 +188,8 @@ void deliver_favour(ServerCtx@ ctx, PlayerSession@ ps, const string&in name) {
 	ctx.send_inv(ps);
 	expedition_sync(ctx, ps);
 	ctx.send_sfx_to(ps, "self", "world/coins.ogg", ps.x, ps.y, ps.z, 0.8);
-	string result = bot.name + ". " + (sv ? favour_thanks_sv[i] : favour_thanks[i]);
-	result += sv ? " Du fick " + reward + " mynt. " + completed + " av 8 uppdrag klara." :
-		" Earned " + reward + " coins. " + completed + " of 8 requests complete.";
+	string result = bot.name + ". " + (favour_thanks[i]);
+	result += " Earned " + reward + " coins. " + completed + " of 8 requests complete.";
 	ctx.send_speech(ps, MBUF_SOCIAL, true, result);
 }
 
@@ -199,6 +197,7 @@ void fish_reset(PlayerSession@ ps) {
 	ps.fish_bite = 0;
 	ps.fish_escape = 0;
 	ps.fish_alert = false;
+	ps.net_cast = false;
 }
 
 bool by_water(MapInstance@ mi, PlayerSession@ ps) {
@@ -219,13 +218,23 @@ void expedition_fish(ServerCtx@ ctx, PlayerSession@ ps, uint64 now) {
 		ctx.send_speech(ps, MBUF_GAME, true, "Stand within three steps of water to cast.");
 		return;
 	}
+	ItemStack@ hand = ps.active_item();
+	bool net = @hand != null && hand.id == "cast_net";
+	if (@hand == null || (!net && hand.id != "fishing_rod")) { fish_reset(ps); return; }
+	if (ps.fish_bite > 0 && (ps.net_cast != net || ps.cast_x != ps.x || ps.cast_y != ps.y)) fish_reset(ps);
 	if (ps.fish_bite == 0) {
+		ps.net_cast = net;
 		ps.cast_x = ps.x;
 		ps.cast_y = ps.y;
-		ps.fish_bite = now + uint64(random(3300, 8000));
-		ps.fish_escape = ps.fish_bite + 3000;
-		ctx.broadcast_sfx_3d(mi.slug, "actors", "world/cast.ogg", ps.x, ps.y, ps.z, 0.8, 15);
-		ctx.send_speech(ps, MBUF_GAME, false, "Cast. Hold still. Press Space when you hear a bite.");
+		ps.fish_bite = now + uint64(net ? random(10000, 14000) : random(3300, 8000));
+		ps.fish_escape = ps.fish_bite + (net ? 6500 : 3000);
+		ctx.broadcast_sfx_3d(mi.slug, "actors", net ? "world/net.ogg" : "world/cast.ogg", ps.x, ps.y, ps.z, 0.8, 15);
+		ctx.send_speech(ps, MBUF_GAME, false, net ? "Net cast. Stand still." : "Cast. Hold still.",
+			net ? "Use {use_hand} when you hear a splash." : "Press {use_hand} when you hear a bite.");
+		return;
+	}
+	if (net && now < ps.fish_bite) {
+		ctx.send_speech(ps, MBUF_GAME, false, "Net settling. " + int((ps.fish_bite - now + 999) / 1000) + " seconds.");
 		return;
 	}
 	bool success = now >= ps.fish_bite && now < ps.fish_escape && ps.x == ps.cast_x && ps.y == ps.cast_y;
@@ -235,8 +244,8 @@ void expedition_fish(ServerCtx@ ctx, PlayerSession@ ps, uint64 now) {
 		ctx.send_speech(ps, MBUF_GAME, false, "The line came back empty. Cast again.");
 		return;
 	}
-	int amount = random(1, 5) == 1 ? 2 : 1;
-	ctx.broadcast_sfx_3d(mi.slug, "actors", "world/reel.ogg", ps.x, ps.y, ps.z, 0.8, 12);
+	int amount = net ? random(2, 4) : (random(1, 5) == 1 ? 2 : 1);
+	ctx.broadcast_sfx_3d(mi.slug, "actors", net ? "world/net.ogg" : "world/reel.ogg", ps.x, ps.y, ps.z, 0.8, 12);
 	if (!ps.add_item("raw_fish", amount)) {
 		world_spawn_drop(ctx, mi, "raw_fish", amount, ps.x, ps.y, ps.z, now);
 		ctx.send_speech(ps, MBUF_GAME, false, "Pack full. The catch is at your feet.");
@@ -256,14 +265,14 @@ void expedition_fish(ServerCtx@ ctx, PlayerSession@ ps, uint64 now) {
 void fish_tick(ServerCtx@ ctx, PlayerSession@ ps, uint64 now) {
 	if (ps.fish_bite == 0) return;
 	ItemStack@ hand = ps.active_item();
-	if (ps.x != ps.cast_x || ps.y != ps.cast_y || @hand == null || hand.id != "fishing_rod" || !ps.on_ground || now >= ps.fish_escape) {
+	if (ps.x != ps.cast_x || ps.y != ps.cast_y || @hand == null || hand.id != (ps.net_cast ? "cast_net" : "fishing_rod") || !ps.on_ground || now >= ps.fish_escape) {
 		fish_reset(ps);
 		ctx.send_sfx_to(ps, "self", "world/line_break.ogg", ps.x, ps.y, ps.z);
-		ctx.send_speech(ps, MBUF_GAME, false, "Line released.");
+		ctx.send_speech(ps, MBUF_GAME, false, "Catch released.");
 	} else if (!ps.fish_alert && now >= ps.fish_bite) {
 		ps.fish_alert = true;
-		ctx.send_sfx_to(ps, "self", "world/bite.ogg", ps.x, ps.y, ps.z);
-		ctx.send_speech(ps, MBUF_GAME, true, "Bite! Space!");
+		ctx.send_sfx_to(ps, "self", ps.net_cast ? "world/net.ogg" : "world/bite.ogg", ps.x, ps.y, ps.z);
+		ctx.send_speech(ps, MBUF_GAME, true, ps.net_cast ? "Haul in the net!" : "Bite!", "{use_hand}!");
 	}
 }
 

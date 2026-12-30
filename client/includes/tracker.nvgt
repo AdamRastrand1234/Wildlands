@@ -36,6 +36,7 @@ class StwTracker {
 	int cur_category = TRK_CAT_ALL;
 	string focused_id = "";
 	string active_id = "";
+	bool guiding = false;
 	string active_label = "";
 	string active_map_slug = "";
 	bool arrived_announced = false;
@@ -54,6 +55,7 @@ class StwTracker {
 		leg = 0;
 		focused_id = "";
 		active_id = "";
+		guiding = false;
 		active_label = "";
 		active_map_slug = "";
 		arrived_announced = false;
@@ -102,6 +104,7 @@ class StwTracker {
 				rt.label = (@def != null ? def.name : o.type);
 				if (@def != null && def.is_door) rt.label += (o.is_open ? " open" : " closed");
 				if (o.locked) rt.label += " locked";
+				if (o.type == "campfire") rt.label += o.burning ? " lit" : " out";
 				rt.x = o.x; rt.y = o.y; rt.z = o.z;
 				rt.dist = d;
 				out_list.insert_last(rt);
@@ -117,7 +120,7 @@ class StwTracker {
 				TrackerTarget rt;
 				rt.stable_id = "res:" + i;
 				rt.category = TRK_CAT_OBJECTS;
-				rt.label = mr.type.replace("_", " ", true);
+				rt.label = nc.source_label(i);
 				rt.x = mr.x; rt.y = mr.y; rt.z = mr.z;
 				rt.dist = d;
 				out_list.insert_last(rt);
@@ -301,6 +304,11 @@ class StwTracker {
 		if (active_id == "") return find_by_id(nc, focused_id, TRACKER_MAX_DIST);
 		if (active_map_slug != nc.current_map_slug) return null;
 		if (@landmark == null) return find_by_id(nc, active_id, EARSHOT_RADIUS);
+		if (landmark.stable_id.starts_with("res:")) {
+			int i = safe_int(landmark.stable_id.substr(4), 0, int(nc.map.resources.length()) - 1, -1);
+			if (i < 0 || uint(i) >= nc.map.resources.length()) return null;
+			landmark.label = nc.source_label(uint(i));
+		}
 		landmark.dist = get_3d_distance(nc.my_x, nc.my_y, nc.my_z, landmark.x, landmark.y, landmark.z);
 		return landmark;
 	}
@@ -412,6 +420,19 @@ class StwTracker {
 	}
 
 	void tick(NetClient@ nc) {
+		// Track the requested guide once. A manual selection always takes priority.
+		if (@nc.offline != null && nc.snap_received) {
+			WalkingTrip@ w = nc.offline.ctx.walk;
+			if (guiding && (@w == null || w.entity != active_id)) reset();
+			if (@w != null && !w.tracking_started && w.slug == nc.current_map_slug) {
+				TrackerTarget@ leader = find_by_id(nc, w.entity, EARSHOT_RADIUS);
+				if (@leader != null) {
+					set_target(nc, leader);
+					w.tracking_started = true;
+					guiding = true;
+				}
+			}
+		}
 		if (active_id.length() == 0) return;
 		if (active_map_slug != nc.current_map_slug) { reset(); return; }
 		if (!nc.snap_received) return;
@@ -436,7 +457,7 @@ class StwTracker {
 			}
 			return;
 		}
-		if (trail.length() == 0 && rt.dist <= 1.6 && !arrived_announced) {
+		if (!guiding && trail.length() == 0 && rt.dist <= 1.6 && !arrived_announced) {
 			arrived_announced = true;
 			g_audio.play_ui_cue("ui/track_arrived.ogg", 0.75f);
 		} else if (rt.dist > 3.0) {

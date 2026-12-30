@@ -26,10 +26,15 @@ void main() {
 		sound_check(resolve_cue(cue, src) != "" && @src == null, "bundled fallback " + cue);
 	}
 	sound_check(resolve_cue("world/bite.ogg", src) != "" && @src == null, "bite fallback");
+	string[] actions = {"gather_reeds", "gather_herbs", "gather_wood", "gather_shell", "gather_fruit", "gather_stone", "fill_flask", "boil", "grill"};
+	for (uint i = 0; i < actions.length(); i++)
+		sound_check(resolve_cue("survival/" + actions[i] + ".ogg", src) != "" && @src == null, "stock " + actions[i]);
 	println("PASS: built-in sound paths");
 	if (ARGS.length() < 2 || ARGS[1] != "--full") return;
 	g_library.enabled = true;
 	sound_check(@g_library.bank != null && g_library.menus, "full pack and menu sounds");
+	for (uint i = 0; i < actions.length(); i++)
+		sound_check(resolve_cue("survival/" + actions[i] + ".ogg", src) != "" && @src != null, "packed " + actions[i]);
 	sound_check(g_library.names.length() == 7985, "every recording in the distribution");
 	for (uint i = 1; i < g_library.names.length(); i++) {
 		sound_check(g_library.names[i - 1] < g_library.names[i], "library order and uniqueness");
@@ -51,9 +56,15 @@ void main() {
 		sound_check(sample.stream(name, src), "decode " + name);
 	}
 	sound_check(resolve_cue("ui/track_arrived.ogg", src) != "" && @src == null, "mixed pack fallback");
+	menu silent;
+	init_std_menu(silent, "Silent");
+	sound_check(silent.click_sound == "" && silent.open_sound == "", "silent menus stay silent");
+	// Inspect actual play-mode bindings without opening the menu or playing audio.
+	g_audio_silent = false;
 	menu m;
 	init_std_menu(m, "Preview");
 	sound_check(@m.pack_file != null && m.click_sound == "menumove.ogg", "menu pack binding");
+	g_audio_silent = true;
 	println("PASS: game cues, audio decoding and per-clip fallback");
 	if (ARGS.length() < 3 || ARGS[2] != "--scan") return;
 	uint bad = 0;

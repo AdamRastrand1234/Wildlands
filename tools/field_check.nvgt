@@ -1,0 +1,565 @@
+#pragma console
+#include "../client/includes/menus.nvgt"
+
+// Run against the in-process server with an isolated character and a controlled clock.
+ClientProfile profile;
+NetClient client;
+ServerCtx@ ctx;
+PlayerSession@ hero;
+uint64 now = 0;
+
+string last_line(uint channel) {
+	message_buffer@ b = buffers[channel];
+	return b.lines.length() > 0 ? b.lines[b.lines.length() - 1].text : "";
+}
+
+void expect(bool ok, const string&in label) {
+	if (ok) return;
+	println("FAIL " + now + " " + label);
+	if (@hero != null) {
+		println(hero.current_map + " (" + hero.x + ", " + hero.y + ", " + hero.z + ") hp " + hero.hp);
+		for (int i = int(all_lines.length()) - 1; i >= 0 && i + 6 >= int(all_lines.length()); i--) println(all_lines[uint(i)].text);
+	}
+	exit(1);
+}
+
+void advance(uint ms) {
+	uint64 end = now + ms;
+	do {
+		now += TICK_MS;
+		client.offline.elapsed.force(now);
+		client.pump();
+	} while (now < end);
+}
+
+void send(const string&in cmd) {
+	client.send_control(cmd);
+	client.pump();
+}
+
+void here(double x, double y) {
+	hero.x = x; hero.y = y; hero.z = 0;
+	hero.input_mask = 0;
+	advance(800);
+}
+
+void sync_pack() {
+	ctx.send_inv(hero);
+	client.pump();
+}
+
+void inspect(const string&in id) {
+	send("ACT|inspect|" + hero.current_map + "|" + id);
+}
+
+bool listed(const string&in id) {
+	NearbyChoice@[] list = nearby_choices(client);
+	for (uint i = 0; i < list.length(); i++) if (list[i].id == id) return true;
+	return false;
+}
+
+void check_advice_and_editor() {
+	client.request_who(false);
+	client.pump();
+	ChatCompletion tab;
+	ChatLine line;
+	line.set("/fo");
+	expect(tab.complete(client, line, false).find("/follow") == 0 && line.value == "/follow ", "Complete command");
+	line.set("/pm Mi please help");
+	line.cursor = 6;
+	tab.complete(client, line, false);
+	expect(line.value == "/pm Mira please help" && line.cursor == 8, "Complete name without replacing rest of draft");
+	line.set("@Mi");
+	tab.complete(client, line, true);
+	expect(line.value == "@Mira ", "Name with mention");
+	line.set("hello");
+	ChatReview review;
+	review.channel = BUF_OOC;
+	add_buffer(BUF_OOC, "first");
+	add_buffer(BUF_OOC, "second");
+	expect(review.read(true) == "second" && review.read(true) == "first", "Read incoming lines");
+	add_buffer(BUF_OOC, "third");
+	expect(review.read(false) == "second" && line.value == "hello", "Incoming review keeps cursor and draft");
+	review.switch_channel();
+	expect(review.channel == BUF_PM, "Private review channel");
+	add_buffer(BUF_PM, "secret");
+	expect(review.read(true) == "secret" && line.value == "hello", "Review does not copy private messages into public draft");
+	send("SOCIAL|block|Mira");
+	line.set("Mir");
+	expect(tab.complete(client, line, false) == "No match.", "No blocked name completion");
+	send("SOCIAL|unblock|Mira");
+	send_ooc_line(client, "Mira, how do I make a cast net?");
+	advance(3200);
+	expect(last_line(BUF_OOC).find("Cast Net") >= 0 && last_line(BUF_OOC).find("3 reed cord") >= 0, "Catalog and shortages in OOC");
+	send_ooc_line(client, "What else?");
+	advance(3200);
+	expect(last_line(BUF_OOC).find("Reed Cord") >= 0 && last_line(BUF_OOC).find("2 " + item_name("reeds").lower()) >= 0, "Supply chain follow-up");
+	profile.set_bind_key("scan", KEY_HOME);
+	send_ooc_line(client, "Mira, what is nearby?");
+	advance(3200);
+	expect(last_line(BUF_OOC).find("Home") >= 0 && last_line(BUF_OOC).find("{") < 0, "Bot uses remapped hints");
+	expect(key_lesson(profile, KEY_HOME, true, false).find("cursor") >= 0, "Practice remapped chords");
+	expect(key_lesson(profile, KEY_SPACE, true, false).find("Jump") >= 0, "Shared use and jump");
+	profile.select_layout(true);
+	ctx.send_speech(hero, MBUF_GAME, false, "Name {combine} | map.", "Try {combine} and {target}.");
+	client.pump();
+	expect(last_line(BUF_GAME) == "Name {combine} | map. Try T and N.", "Only the hint uses local bindings");
+	ctx.broadcast_speech_map(hero.current_map, MBUF_GAME, false, "A new round.", "Use {jump}.");
+	client.pump();
+	expect(last_line(BUF_GAME) == "A new round. Use Control Space.", "Map-wide hint uses local bindings");
+	profile.select_layout(false);
+	profile.reset_keybinds();
+	println("PASS English OOC, recipe follow-ups, remapping, completion, incoming review");
+}
+
+void terrain_checks() {
+	WorldMap@ m = client.map;
+	TerrainSample@ wall = first_obstacle(m, 50, 50, 0, 90);
+	expect(@wall != null && wall.solid && wall.wall == "wood" && wall.x == 52 && !wall.can_mark(), "Lodge wall at two steps");
+	TerrainSample@ pit = first_obstacle(m, 18, 10, 0, 0);
+	expect(@pit != null && pit.warning.find("Quarry Bramble Pit") >= 0 && pit.y == 12, "Hazard before first damaging step");
+	expect(probe_terrain(m, 33, 91, 0).warning == "Deep water", "Deep pond");
+	expect(probe_terrain(m, 32, 54, 12).warning.find("Drop of 12") >= 0, "Open ledge");
+	expect(probe_terrain(m, 33, 59, 12).marker_z() == 12, "Lookout deck");
+	expect(probe_terrain(m, 49, 40, 0).feature == "reeds", "Resource on cursor");
+	expect(probe_terrain(m, 49, 55, 0).feature.find("Saltwind") >= 0, "Gate on cursor");
+	expect(probe_terrain(m, 0, 42, 0).warning == "Map edge", "Boundary");
+	expect(hero.x == 50 && hero.y == 46, "Cursor never moved the actual player");
+	TrackerTarget@ nearest = closest_source(client, "wood");
+	expect(@nearest != null && nearest.label.starts_with("driftwood"), "Nearest of multiple material sources");
+	client.handle_packet(CH_CONTROL, "SOURCE|another_map|1|0|12000");
+	expect(!client.depleted(1), "Stale other-map harvest ignored");
+	client.handle_packet(CH_CONTROL, "SOURCE|wildlands_valley|1|0|12000");
+	expect(client.depleted(1) && closest_source(client, "wood").label.starts_with("tree"), "Choose a fresh source over an empty one");
+	client.handle_packet(CH_CONTROL, "SOURCE|wildlands_valley|1|5|0");
+	expect(closest_source(client, "wood").stable_id == "res:1", "Nearest source preferred after refill");
+	println("PASS sonar, hazards, height, cursor, closest material source");
+}
+
+void check_reach() {
+	here(49, 40);
+	expect(listed("res:0") && listed("drink") && !listed("res:1"), "Only nearby actions");
+	int base = hero.count_item("reeds");
+	send("ACT|inspect|other_map|res:0");
+	expect(hero.count_item("reeds") == base, "Stale map has no effect");
+	inspect("res:0");
+	expect(hero.count_item("reeds") == base + 2, "Gather specific reeds");
+	advance(800);
+	inspect("res:1");
+	expect(hero.count_item("wood") == 0, "Cannot gather from a distance");
+	hero.thirst = 30;
+	advance(800);
+	inspect("drink");
+	expect(hero.thirst == 60, "Drink independently of filling a flask");
+	hero.add_item("water_flask_empty", 1); sync_pack();
+	expect(listed("fill"), "Filling offered");
+	advance(800);
+	inspect("fill");
+	expect(hero.count_item("water_flask_empty") == 0 && !listed("fill"), "Fill one flask");
+	MapInstance@ mi = ctx.player_map(hero);
+	world_spawn_drop(ctx, mi, "fruit", 2, hero.x, hero.y, hero.z, now);
+	uint64 first = mi.drops[mi.drops.length() - 1].id;
+	world_spawn_drop(ctx, mi, "stone", 1, hero.x, hero.y, hero.z, now);
+	advance(850);
+	expect(listed("drop:" + first), "Exact loot selector");
+	inspect("drop:" + first);
+	expect(hero.count_item("fruit") == 2 && hero.count_item("stone") == 0, "Chosen loot beats a newer drop underfoot");
+	advance(800); inspect("drop:" + first);
+	expect(hero.count_item("stone") == 0, "Stale selection does not collect by proximity");
+	here(49, 55);
+	expect(listed("portal:1"), "Stand in Saltwind gate");
+	inspect("portal:0");
+	expect(hero.current_map == "wildlands_valley", "Never travel through a different gate");
+	println("PASS named gathering, drinking, filling, competing drops and stale targets");
+}
+
+void pickup_checks() {
+	here(50, 46);
+	MapInstance@ mi = ctx.player_map(hero);
+	PlayerSession@ guide = ctx.find_session_by_name("Mira");
+	SurvivorMind@ b = guide.survivor;
+	ctx.find_session_by_name("Otis").survivor.pause_until = now + 65000;
+	b.follow(hero.name);
+	guide.x = 47; guide.y = 49; guide.z = 0;
+	mi.nodes[0].charges = 4;
+	int reeds = hero.count_item("reeds");
+	send_ooc_line(client, "Mira, can you fetch reeds?");
+	client.pump();
+	expect(b.order == "reeds" && b.source == 0, "Pickup assigned");
+	uint64 start = now;
+	while (b.order != "" && now - start < 20000) advance(150);
+	expect(hero.count_item("reeds") == reeds + 2 && b.order == "" && b.follows == hero.name, "Real harvest delivered and escort resumed");
+	expect(mi.nodes[0].charges == 3 && get_3d_distance(guide.x, guide.y, guide.z, hero.x, hero.y, hero.z) <= 2.5, "Exactly one charge and nearby handoff");
+	send_ooc_line(client, "Tell me more");
+	advance(2700);
+	expect(b.order == "" && hero.count_item("reeds") == reeds + 2, "Follow-up never repeats an order");
+	b.next_pickup = 0;
+	mi.nodes[0].charges = 1;
+	send_ooc_line(client, "Mira fetch reeds");
+	advance(1600);
+	expect(b.order == "" && mi.nodes[0].charges == 1, "Last harvest reserved");
+	expect(talk_topic(talk_words("Mira, bring me some berries")) == "fetch:berries", "Collection before sharing");
+	here(49, 40);
+	inspect("res:0");
+	ResourceNode@ patch = mi.nodes[0];
+	expect(patch.charges == 0 && patch.next_respawn_ms > now && hero.count_item("reeds") == reeds + 4, "Player can take final harvest");
+	expect(client.depleted(0) && closest_source(client, "reeds").label.find("depleted") > 0, "Display recovery if every local source is empty");
+	string eta = client.source_label(0);
+	expect(resource_tip(ctx, hero, "reeds").find("seconds") > 0, "Bot knows estimated recovery");
+	advance(1200);
+	expect(client.source_label(0) != eta, "Recovery estimate ticks down");
+	ctx.send_map_sync(hero);
+	client.pump();
+	expect(client.depleted(0), "Map transfer preserves depletion");
+	advance(800);
+	inspect("res:0");
+	expect(patch.charges == 0 && hero.count_item("reeds") == reeds + 4, "Depleted source stays empty before deadline");
+	patch.next_respawn_ms = now + 250;
+	advance(300);
+	expect(patch.charges == patch.max_charges && patch.next_respawn_ms == 0 && !client.depleted(0), "Depleted source refills once on deadline");
+	here(50, 46);
+	mi.nodes[0].charges = 3;
+	chat_dispatch_line(client, "/pm Mira fetch reeds");
+	client.pump();
+	expect(b.order == "reeds", "Private supply order");
+	chat_dispatch_line(client, "/pm Mira cancel pickup");
+	client.pump();
+	expect(b.order == "" && b.follows == hero.name, "Cancel before gathering without dismissing");
+	advance(1000);
+	expect(mi.nodes[0].charges == 3, "Cancelled trip leaves the source alone");
+	chat_dispatch_line(client, "/pm Mira fetch reeds");
+	client.pump();
+	expect(b.order == "reeds", "New order after cancel");
+	send("SOCIAL|block|Mira");
+	expect(b.order == "" && b.follows == "", "Blocking cancels a pickup and follow");
+	send("SOCIAL|unblock|Mira");
+	println("PASS supply pickup, follow-up, cancellation, blocks and last harvest");
+}
+
+void guided_walk_checks() {
+	here(50, 50);
+	PlayerSession@ guide = ctx.find_session_by_name("Mira");
+	guide.x = 48; guide.y = 50; guide.z = 0;
+	guide.survivor.follow(hero.name);
+	advance(350);
+	send_ooc_line(client, "Mira, lead me to the water please");
+	advance(800);
+	expect(@ctx.walk != null && ctx.walk.guide == "Mira" && ctx.walk.kind == "water", "Request a walk");
+	g_tracker.tick(client);
+	expect(g_tracker.guiding && g_tracker.active_id == "ent:p" + guide.peer_id, "Guide tracked automatically");
+	advance(5200);
+	expect(hero.x == 50 && hero.y == 50 && @ctx.walk != null && ctx.walk.met && ctx.walk.last_hint > 0, "Guide waits while player stays put");
+	double stopped = guide.y;
+	send_ooc_line(client, "How far to go?");
+	advance(3200);
+	expect(guide.y == stopped && last_line(BUF_OOC).find("guiding you to water") >= 0, "Wait and give directions");
+	uint64 start = now;
+	while (@ctx.walk != null && now - start < 12000) {
+		client.send_input(IN_FWD, round_deg(bearing_to(hero.x, hero.y, guide.x, guide.y)));
+		advance(99);
+	}
+	client.send_input(0, hero.facing);
+	advance(200);
+	g_tracker.tick(client);
+	expect(@ctx.walk == null && by_water(ctx.player_map(hero), hero) && guide.survivor.follows == hero.name, "Walk ends at water, follower preserved");
+	expect(!g_tracker.guiding && g_tracker.active_id == "", "Automatic marker released");
+	advance(1000);
+	chat_dispatch_line(client, "/pm Mira take me to the campfire");
+	advance(850);
+	expect(@ctx.walk != null && ctx.walk.kind == "fire", "Private guide request");
+	g_tracker.tick(client);
+	g_tracker.set_target(client, closest_source(client, "wood"), true);
+	g_tracker.tick(client);
+	expect(g_tracker.active_id == "res:1", "Manual tracker overrides guide");
+	chat_dispatch_line(client, "/pm Mira stop guiding");
+	advance(1200);
+	g_tracker.tick(client);
+	expect(@ctx.walk == null && g_tracker.active_id == "res:1", "Cancel keeps a manual marker");
+	g_tracker.reset();
+	chat_dispatch_line(client, "/pm Mira lead me to stone");
+	advance(1000);
+	expect(@ctx.walk != null, "Guide again");
+	send("SOCIAL|block|Mira");
+	expect(@ctx.walk == null && guide.survivor.follows == "", "Block cancels guide and follow");
+	send("SOCIAL|unblock|Mira");
+	println("PASS guided walk, waiting, location hints, tracker override, cancellation and blocking");
+}
+
+void gear_checks() {
+	here(50, 46);
+	hero.clear_inv_and_hands();
+	hero.add_item("reeds", 12);
+	hero.add_item("stone", 5);
+	hero.add_item("wood", 10);
+	hero.add_item("berries", 3);
+	sync_pack();
+	expect(gear_ids(client, 2, false).length() == 3 && gear_ids(client, 1, false).length() == 1, "Pack categories");
+	expect(gear_ids(client, 0, true).length() == g_items.length(), "Entire field guide");
+	for (uint i = 0; i < g_items.length(); i++) {
+		string id = g_items[i].id;
+		expect(gear_category(id) > 0 && gear_details(client, id).find("{") < 0, "Item details for " + id);
+	}
+	for (uint i = 0; i < g_recipes.length(); i++) {
+		RecipeDef@ r = g_recipes[i];
+		expect(recipe_description(client, r, true).find(item_name(r.output_id)) == 0, "Recipe details for " + r.id);
+	}
+	expect(recipe_choices(client, 0, true, false).find("r_cord") >= 0, "Ready recipes");
+	expect(recipe_choices(client, 0, false, true).length() == 0, "No manual combination with empty hands");
+	send("ACT|gear|left|reeds");
+	send("ACT|gear|right|reeds");
+	expect(recipe_choices(client, 0, false, true).find("r_cord") >= 0, "Both hands match two reeds");
+	expect(recipe_choices(client, 0, false, true).find("r_net") < 0, "Filter out recipes without reeds");
+	send("ACT|combine|r_torch|1");
+	send("ACT|combine|r_cord|0");
+	send("ACT|combine|r_cord|2.5");
+	send("ACT|combine|r_cord|21");
+	send("ACT|combine|r_cord|7");
+	expect(client.count_inv("torch") == 0 && hero.count_item("reeds") == 12, "Invalid requests leave all stacks intact");
+	expect(largest_batch(client, find_recipe("r_cord")) == 6, "Preview correct maximum");
+	send("ACT|combine|r_cord|3");
+	expect(client.count_inv("reed_cord") == 3 && hero.count_item("reeds") == 6 && find_recipe("r_cord").ing_qtys[0] == 2, "Batch costs and catalog immutable");
+	send("ACT|gear|left|reed_cord");
+	send("ACT|gear|right|stone");
+	send("ACT|combine|r_net|1");
+	expect(hero.count_item("cast_net") == 1 && hero.count_item("reed_cord") == 0 && hero.count_item("stone") == 3, "Two ingredient net");
+	expect(client.left_hand_id == "" && client.right_hand_id == "stone", "Reconcile spent materials");
+	send("ACT|gear|equip|cast_net");
+	expect(client.active_hand == 1 && hands_summary(client).find("Cast Net") >= 0, "Quick equip takes empty hand");
+	send("ACT|gear|swap");
+	expect(client.active_hand == 2 && @hero.active_item() != null && hero.active_item().id == "cast_net", "Swap preserves active item");
+	send("ACT|gear|left|cast_net");
+	expect(client.right_hand_id == "" && client.left_hand_id == "cast_net", "No duplicate unique tool");
+	send("ACT|gear|stow");
+	send("ACT|gear|equip|removed_item");
+	expect(client.active_hand == 0 && client.left_hand_id == "" && client.right_hand_id == "", "Stow and reject stale IDs");
+	profile.belt[0] = "berries";
+	use_belt(client, 0, false); client.pump();
+	expect(client.count_inv("berries") == 3 && client.active_hand == 1, "Quick equip never eats");
+	use_belt(client, 0, true); client.pump();
+	expect(client.count_inv("berries") == 3, "Reading shortcut has no side effects");
+	send("ACT|use_hand");
+	expect(client.count_inv("berries") == 2, "Active hand consumes once");
+	send("ACT|craft|r_cord|1");
+	send("ACT|craft|r_mat|1");
+	expect(hero.count_item("reed_mat") == 1, "Make sleeping mat");
+	println("PASS all item and recipe descriptions, batch validation, hand combinations and shortcuts");
+}
+
+void net_checks() {
+	here(54, 41);
+	profile.set_bind_key("use_hand", KEY_END);
+	send("ACT|gear|use|cast_net");
+	expect(last_line(BUF_GAME).find("Use End") >= 0, "Net instructions use selected binding");
+	profile.reset_keybinds();
+	expect(hero.net_cast && hero.fish_bite >= now + 9900, "Net has settling time");
+	uint64 bite = hero.fish_bite;
+	send("ACT|use_hand");
+	expect(hero.fish_bite == bite && hero.count_item("raw_fish") == 0, "Early pull gives time without catch");
+	send("ACT|rest");
+	expect(!client.resting, "Cannot rest when fishing");
+	advance(uint(bite - now + 200));
+	expect(hero.fish_alert, "Hauling signal");
+	advance(3500);
+	send("ACT|use_hand");
+	int caught = client.count_inv("raw_fish");
+	expect(caught >= 2 && caught <= 4 && !hero.net_cast && client.fish_caught == caught, "Net haul after normal rod window");
+	hero.add_item("fishing_rod", 1); sync_pack();
+	send("ACT|gear|use|cast_net");
+	send("ACT|gear|equip|fishing_rod");
+	advance(220);
+	expect(hero.fish_bite == 0 && !hero.net_cast, "Changing tackle cancels net");
+	send("ACT|use_hand");
+	advance(uint(hero.fish_bite - now + 100));
+	send("ACT|gear|use|cast_net");
+	expect(client.count_inv("raw_fish") == caught && hero.fish_bite > now, "Cannot turn a rod bite into a net haul");
+	send("ACT|gear|stow"); advance(300);
+	expect(hero.fish_bite == 0, "Stow ends fishing");
+	println("PASS cast net, bite time, reaction window and tool changes");
+}
+
+WorldStructure@ place_for_test(const string&in kind, double x, double y, int fuel = 0) {
+	WorldStructure st;
+	st.id = 800 + ctx.structures.length();
+	st.map_name = hero.current_map;
+	st.x = x; st.y = y; st.type = kind; st.owner = hero.name; st.fuel_sec = fuel;
+	ctx.structures.insert_last(st);
+	ctx.broadcast_obj("add", st);
+	client.pump();
+	return st;
+}
+
+void camp_checks() {
+	here(50, 45);
+	hero.add_item("reeds", 6); hero.add_item("reed_cord", 2);
+	hero.add_item("mushroom", 2); hero.add_item("herbs", 1); hero.add_item("fruit", 2);
+	sync_pack();
+	expect(!has_station(client, find_recipe("r_fish_parcel")), "No heat outside reach");
+	RecipeDef@ sword = find_recipe("r_sword");
+	expect(recipe_description(client, sword).find("a lit fire and a crafting bench") >= 0, "Both missing stations named");
+	WorldStructure@ bench = place_for_test("craft_bench", 50, 44);
+	expect(missing_stations(client, sword) == 1 && recipe_description(client, sword).find("bench") < 0, "Only missing heat named");
+	WorldStructure@ fire = place_for_test("campfire", 49, 45, 0);
+	expect(listed("obj:" + fire.id) && !listed("fuel:" + fire.id), "Unlit fire has relight option only");
+	expect(!batch_fits(client, find_recipe("r_broth"), 1), "Cold fire cannot boil broth");
+	send("ACT|craft|r_broth");
+	expect(hero.count_item("mushroom") == 2, "Unlit fire consumes nothing");
+	int wood = hero.count_item("wood");
+	inspect("obj:" + fire.id);
+	expect(fire.fuel_sec == 240 && listed("fuel:" + fire.id) && hero.count_item("wood") == wood - 1, "Relight the chosen fire beside a bench");
+	expect(batch_fits(client, find_recipe("r_broth"), 1), "Lighting enables recipe on client");
+	expect(recipe_description(client, sword, true).find("fire and bench nearby") >= 0, "Both stations reported ready");
+	double saved_x = client.my_x;
+	client.my_x = 45;
+	expect(missing_stations(client, sword) == 2 && recipe_description(client, sword).find("missing a crafting bench") >= 0, "Fire in reach but missing bench");
+	client.my_x = saved_x;
+	for (int i = 0; i < 4; i++) inspect("fuel:" + fire.id);
+	expect(hero.count_item("wood") == wood - 4 && fire.fuel_sec == 960, "Fuel capped, never wastes materials");
+	inspect("fuel:" + bench.id);
+	expect(hero.count_item("wood") == wood - 4, "No fuel for a bench");
+	send("ACT|craft|r_buckler");
+	send("ACT|craft|r_fish_parcel");
+	send("ACT|craft|r_broth");
+	send("ACT|craft|r_fruit_mix|2");
+	expect(hero.count_item("buckler") == 1 && hero.count_item("fish_parcel") == 1 && hero.count_item("mushroom_broth") == 1 && hero.count_item("fruit_mix") == 2, "Station recipes and food batches");
+	fire.fuel_sec = 1;
+	advance(1300);
+	expect(!listed("fuel:" + fire.id) && !has_station(client, find_recipe("r_fish_parcel")), "Extinguishing updates client immediately");
+	hero.hp = 60; hero.warmth = 60; hero.stamina = 10;
+	send("ACT|rest");
+	expect(client.resting && hero.resting, "Rest state synchronized");
+	advance(3200);
+	expect(hero.hp >= 65 && hero.stamina == 100, "Sheltered mat recovery");
+	client.send_input(IN_FWD, 0); client.pump();
+	expect(!hero.resting && !client.resting, "Movement wakes");
+	client.send_input(0, 0); advance(800);
+	send("ACT|gear|use|reed_mat");
+	expect(hero.resting, "Mat action rests");
+	combat_damage_player(ctx, hero, 2, "Training", false, hero.x, hero.y + 2, 0, now);
+	client.pump();
+	expect(!hero.resting && !client.resting, "Damage interrupts rest");
+	advance(900);
+	send("ACT|rest");
+	expect(!client.resting, "Recently injured cannot rest immediately");
+	send("ACT|gear|left|buckler");
+	send("ACT|gear|equip|stone");
+	hero.blocking = true; hero.facing = 0; hero.hp = 100;
+	combat_damage_player(ctx, hero, 30, "Training", false, hero.x, hero.y + 2, 0, now);
+	expect(hero.hp == 95, "Off-hand shield blocks frontal blows");
+	combat_damage_player(ctx, hero, 30, "Training", false, hero.x, hero.y - 2, 0, now);
+	expect(hero.hp == 85, "No bonus for attacks from behind");
+	hero.blocking = false;
+	advance(1000);
+	uint lines = buffers[BUF_CHAT].lines.length();
+	send("ACT|gesture|whistle");
+	send("ACT|gesture|clap");
+	expect(buffers[BUF_CHAT].lines.length() == lines + 1 && last_line(BUF_CHAT).find("whistles") >= 0, "Audible gesture and cooldown");
+	hero.account.muted_until = int64(TIME_STAMP) + 3600;
+	advance(2700); send("ACT|gesture|laugh");
+	expect(buffers[BUF_CHAT].lines.length() == lines + 1, "Mute applies to gesture");
+	hero.account.muted_until = 0;
+	println("PASS built fire lifecycle, bench, food, rest, guard arcs, gesture cooldown and mute");
+}
+
+void hand_tool_checks() {
+	hero.clear_inv_and_hands();
+	hero.add_item("stone_axe", 1);
+	hero.add_item("stone_pickaxe", 1);
+	hero.add_item("water_flask_empty", 2);
+	hero.add_item("torch", 1);
+	sync_pack();
+	here(49, 40);
+	send("ACT|gear|left|water_flask_empty");
+	send("ACT|gear|right|water_flask_empty");
+	send("ACT|hand|2");
+	send("ACT|use_hand");
+	expect(client.right_hand_id == "water_flask_full" && client.left_hand_id == "water_flask_empty" && client.active_hand == 2, "Filled right flask, retained left");
+	hero.thirst = 30;
+	send("ACT|use_hand");
+	expect(client.right_hand_id == "water_flask_empty" && client.left_hand_id == "water_flask_empty" && hero.thirst == 80, "Drank from right flask and kept it");
+	here(54, 41);
+	world_spawn_drop(ctx, ctx.player_map(hero), "stone", 1, hero.x, hero.y, hero.z, now);
+	send("ACT|gear|left|torch");
+	send("ACT|gear|equip|stone_axe");
+	send("ACT|use_hand");
+	expect(hero.count_item("stone") == 0 && hero.count_item("wood") == 2, "Axe selects timber over a drop");
+	hero.warmth = 50;
+	advance(3500);
+	expect(hero.warmth >= 56, "Torch warms off hand");
+	send("ACT|gear|equip|stone_pickaxe");
+	send("ACT|use_hand");
+	expect(hero.count_item("stone") == 0 && hero.count_item("wood") == 2, "No unrelated pickup with pickaxe");
+	here(43, 43);
+	send("ACT|use_hand");
+	expect(hero.count_item("stone") == 2, "Pickaxe mines rock");
+	hero.clear_inv_and_hands();
+	hero.add_item("water_flask_empty", 2);
+	for (int i = 1; i < MAX_INV_SLOTS; i++) hero.add_item("stone_axe", 1);
+	expect(!hero.change_flask(true) && hero.count_item("water_flask_empty") == 2, "Full pack prevents split");
+	hero.remove_item("water_flask_empty", 1);
+	expect(hero.change_flask(true) && hero.count_item("water_flask_full") == 1, "Last flask reuses slot");
+	expect(hero.change_flask(false) && hero.count_item("water_flask_empty") == 1, "Drink at full capacity");
+	hero.clear_inv_and_hands();
+	hero.add_item("raw_meat", 1);
+	hero.hp = 3;
+	int deaths = hero.account.deaths;
+	send("ACT|gear|use|raw_meat");
+	expect(hero.hp == 100 && hero.account.deaths == deaths + 1 && hero.count_item("raw_meat") == 0, "Lethal raw food resolves exactly once");
+	println("PASS held flasks, tools, off-hand heat, capacity and food risk");
+}
+
+void capacity_checks() {
+	hero.clear_inv_and_hands();
+	hero.add_item("reeds", 4);
+	for (int i = 1; i < MAX_INV_SLOTS; i++) hero.add_item("cast_net", 1);
+	sync_pack();
+	expect(hero.inv.length() == MAX_INV_SLOTS, "Pack full");
+	RecipeDef@ rec = find_recipe("r_cord");
+	expect(!batch_fits(client, rec, 1) && batch_fits(client, rec, 2) && largest_batch(client, rec) == 2, "Larger batch frees the needed slot");
+	send("ACT|craft|r_cord|1");
+	expect(hero.count_item("reeds") == 4 && hero.count_item("reed_cord") == 0, "Failed craft preserves exact pack");
+	send("ACT|craft|r_cord|2");
+	expect(client.count_inv("reeds") == 0 && client.count_inv("reed_cord") == 2, "Successful exchange at capacity");
+	println("PASS full pack and non-monotone batch capacity");
+}
+
+void main() {
+	init_catalog();
+	profile.dir_override = "_tmp_field_" + TIME_STAMP + "_" + random(1, 99999);
+	expect(!directory_exists(profile.app_dir()), "Use fresh world");
+	g_audio.init(true, profile);
+	buffers_init();
+	profile.bot_skill = 1;
+	expect(client.start_offline(profile), "Open offline");
+	@ctx = client.offline.ctx;
+	@hero = client.offline.player;
+	client.offline.elapsed.pause();
+	now = client.offline.elapsed.elapsed;
+	advance(250);
+	expect(@client.net == null && @ctx.net == null && client.expeditions && client.coins == 12 && ctx.maps.length() == 11, "Offline data and capabilities");
+	expect(client.field_actions, "Field capability");
+	client.send_input(IN_JUMP, 0);
+	client.send_input(0, 0);
+	advance(150);
+	expect(hero.z > 0.5 && !hero.on_ground && !hero.jump_pending, "Short jump tap survives a release in the same step");
+	advance(900);
+	expect(hero.on_ground && hero.z == 0, "One jump and landing");
+	check_advice_and_editor();
+	terrain_checks();
+	check_reach();
+	pickup_checks();
+	guided_walk_checks();
+	gear_checks();
+	net_checks();
+	camp_checks();
+	hand_tool_checks();
+	capacity_checks();
+	client.disconnect_clean();
+	@ctx = null;
+	@hero = null;
+	string dir = profile.app_dir() + "/offline";
+	string[]@ files = find_files(dir + "/*");
+	for (uint i = 0; i < files.length(); i++) file_delete(dir + "/" + files[i]);
+	directory_delete(dir);
+	directory_delete(profile.app_dir());
+	println("PASS field simulation");
+}

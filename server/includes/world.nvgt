@@ -156,8 +156,10 @@ void world_end_duel(ServerCtx@ ctx, PlayerSession@ ps, const string&in reason = 
 }
 
 void world_respawn_player(ServerCtx@ ctx, PlayerSession@ ps) {
+	end_rest(ctx, ps);
 	fish_reset(ps);
 	ps.input_mask = 0;
+	ps.jump_pending = false;
 	ps.blocking = false;
 	MapInstance@ mi = ctx.player_map(ps);
 	if (@mi == null || mi.map.spawns.length() == 0) @mi = ctx.default_map();
@@ -205,9 +207,11 @@ bool world_transfer_player_map(ServerCtx@ ctx, PlayerSession@ ps, MapInstance@ d
 		ctx.send_speech(ps, MBUF_GAME, false, "Use the PK menu to join or leave a match.");
 		return false;
 	}
+	end_rest(ctx, ps);
 	string old_map = ps.current_map;
 	fish_reset(ps);
 	ps.input_mask = 0;
+	ps.jump_pending = false;
 	ps.blocking = false;
 	if (old_map != dest.slug && travel_sfx.length() > 0 && travel_sfx != "none") {
 		ctx.broadcast_sfx_3d(old_map, "world", travel_sfx, ps.x, ps.y, ps.z, 0.7, 18.0);
@@ -343,6 +347,8 @@ void world_apply_fall_landing(ServerCtx@ ctx, MapInstance@ mi, PlayerSession@ ps
 }
 
 void world_step_player_move(ServerCtx@ ctx, PlayerSession@ ps, double dt, uint64 now_ms) {
+	bool jump = ps.jump_pending || (ps.input_mask & IN_JUMP) != 0;
+	ps.jump_pending = false;
 	if (!ps.authed || ps.peer_id == 0) {
 		ps.vx = 0.0; ps.vy = 0.0; ps.was_moving = false;
 		return;
@@ -487,7 +493,7 @@ void world_step_player_move(ServerCtx@ ctx, PlayerSession@ ps, double dt, uint64
 		double sup_z; string sup_surf; bool deep_w; bool under_roof; bool on_ramp; double ramp_slope;
 		bool has_sup = mi.map.find_support_ex(ps.x, ps.y, ps.z, sup_z, sup_surf, deep_w, under_roof, on_ramp, ramp_slope);
 
-		if (ps.on_ground && has_sup && !fractured && (ps.input_mask & IN_JUMP) != 0 && ps.stamina >= 8) {
+		if (ps.on_ground && has_sup && !fractured && jump && ps.stamina >= 8) {
 			ps.on_ground = false;
 			ps.vz = JUMP_VEL;
 			ps.fall_start_z = ps.z;
@@ -576,8 +582,11 @@ void world_step_vitals_and_env(ServerCtx@ ctx, uint64 now_ms) {
 		MapInstance@ mi = ctx.maps[mi_idx];
 		for (uint i = 0; i < mi.nodes.length(); i++) {
 			ResourceNode@ rn = mi.nodes[i];
-			if (rn.charges < rn.max_charges && now_ms >= rn.next_respawn_ms) {
+			// Gathering schedules a respawn only when the last harvest is taken.
+			if (rn.charges <= 0 && now_ms >= rn.next_respawn_ms) {
 				rn.charges = rn.max_charges;
+				rn.next_respawn_ms = 0;
+				ctx.broadcast_source(mi, i);
 			}
 		}
 		for (int i = int(mi.drops.length()) - 1; i >= 0; i--) {
@@ -604,7 +613,7 @@ void world_step_vitals_and_env(ServerCtx@ ctx, uint64 now_ms) {
 			WorldStructure@ st = ctx.structures[uint(i)];
 			if (st.type == "campfire" && st.fuel_sec > 0) {
 				st.fuel_sec--;
-				if (st.fuel_sec == 0) ctx.objects_dirty = true;
+				if (st.fuel_sec == 0) { ctx.objects_dirty = true; ctx.broadcast_obj("upd", st); }
 			}
 		}
 	}
@@ -619,6 +628,7 @@ void world_step_vitals_and_env(ServerCtx@ ctx, uint64 now_ms) {
 			if (ctx.tick_count % 5 == 0) ps.stamina = clampi(ps.stamina + 3, 0, 100);
 		}
 		if (ps.blocking && now_ms > ps.block_until_ms) ps.blocking = false;
+		if (ps.resting && (!ps.on_ground || @ps.arena != null || ps.duel_opponent != "" || ps.fish_bite != 0)) end_rest(ctx, ps);
 
 		if (@ps.arena != null) continue;
 		if (now_ms - ps.last_vital_tick_ms < 3000) continue;
@@ -634,8 +644,15 @@ void world_step_vitals_and_env(ServerCtx@ ctx, uint64 now_ms) {
 		if (@mi != null) mi.map.find_support_at(ps.x, ps.y, ps.z, sz, ss, dw, under_roof);
 
 		bool near_fire = world_near_emitter_campfire(ctx, mi, ps.x, ps.y, ps.z);
-		ItemStack@ eq = ps.active_item();
-		bool holding_torch = @eq != null && eq.id == "torch";
+		if (ps.resting) {
+			bool mat = ps.count_item("reed_mat") > 0;
+			bool sheltered = near_fire || under_roof || safe;
+			ps.stamina = 100;
+			if (mat) ps.warmth = clampi(ps.warmth + 3, 0, 100);
+			if (ps.hunger > 25 && ps.thirst > 25 && ps.warmth > 25 && sheltered)
+				ps.hp = clampi(ps.hp + (mat ? 5 : 2), 0, 100);
+		}
+		bool holding_torch = ps.left_hand_id == "torch" || ps.right_hand_id == "torch";
 		if (near_fire || holding_torch) {
 			ps.warmth = clampi(ps.warmth + 6, 0, 100);
 		} else if (ps.equipped_armor_id == "winter_coat") {
@@ -670,7 +687,7 @@ void world_step_vitals_and_env(ServerCtx@ ctx, uint64 now_ms) {
 	}
 }
 
-void world_handle_gather(ServerCtx@ ctx, PlayerSession@ ps, uint64 now_ms) {
+void world_handle_gather(ServerCtx@ ctx, PlayerSession@ ps, uint64 now_ms, const string&in pick = "") {
 	if (ps.last_gather_ms > 0 && now_ms < ps.last_gather_ms + 650) {
 		ctx.send_sfx_to(ps, "self", "ui/error.ogg", ps.x, ps.y, ps.z, 0.7);
 		return;
@@ -681,7 +698,7 @@ void world_handle_gather(ServerCtx@ ctx, PlayerSession@ ps, uint64 now_ms) {
 
 	// 0. Check non-auto Map Portal interaction nearby
 	MapPortal@ prt = mi.map.find_portal_at(ps.x, ps.y, ps.z);
-	if (@prt != null) {
+	if (@prt != null && (pick == "" || pick == "portal")) {
 		MapInstance@ dest = ctx.find_map(prt.target_map);
 		if (@dest != null) {
 			world_transfer_player_map(ctx, ps, dest, prt.dest_x, prt.dest_y, prt.dest_z, prt.dest_facing, prt.sound_file, true);
@@ -692,7 +709,9 @@ void world_handle_gather(ServerCtx@ ctx, PlayerSession@ ps, uint64 now_ms) {
 	// 1. Check nearby loot drops first.
 	for (int i = int(mi.drops.length()) - 1; i >= 0; i--) {
 		LootDrop@ d = mi.drops[uint(i)];
-		if (get_3d_distance(ps.x, ps.y, ps.z, d.x, d.y, d.z) <= 2.5) {
+		if (pick != "" && pick != "drop:" + d.id) continue;
+		if (get_3d_distance(ps.x, ps.y, ps.z, d.x, d.y, d.z) <= 2.5 &&
+			!mi.map.segment_occluded(ps.x, ps.y, ps.z + 1, d.x, d.y, d.z + 0.6)) {
 			if (ps.add_item(d.item_id, d.qty)) {
 				ItemDef@ def = find_item(d.item_id);
 				string iname = @def != null ? def.name : d.item_id;
@@ -709,36 +728,47 @@ void world_handle_gather(ServerCtx@ ctx, PlayerSession@ ps, uint64 now_ms) {
 
 	// 2. Check water scooping / drinking if standing at or near water.
 	string surf = mi.map.surface_at(ps.x, ps.y, ps.z);
-	if (surf == "water") {
-		if (ps.count_item("water_flask_empty") > 0) {
-			if (!ps.can_receive("water_flask_full", 1) && ps.count_item("water_flask_empty") > 1) {
+	if ((pick == "" && surf == "water") || ((pick == "drink" || pick == "fill") && by_water(mi, ps) && ps.on_ground)) {
+		if (pick == "fill" && ps.count_item("water_flask_empty") < 1) {
+			ctx.send_speech(ps, MBUF_GAME, false, "You need an empty flask.");
+			return;
+		}
+		if (pick != "drink" && ps.count_item("water_flask_empty") > 0) {
+			if (!ps.change_flask(true)) {
 				ctx.send_speech(ps, MBUF_GAME, true, "Make room in your pack for the full flask.");
 				return;
 			}
-			ps.remove_item("water_flask_empty", 1);
-			ps.add_item("water_flask_full", 1);
-			ctx.broadcast_sfx_3d(mi.slug, "world", "survival/water_scoop.ogg", ps.x, ps.y, ps.z, 0.85, 18.0);
+			ctx.broadcast_sfx_3d(mi.slug, "world", "survival/fill_flask.ogg", ps.x, ps.y, ps.z, 0.85, 18.0);
 			ctx.send_speech(ps, MBUF_GAME, false, "Filled water flask.");
 			ctx.send_inv(ps);
 		} else {
 			ps.thirst = clampi(ps.thirst + 30, 0, 100);
 			ctx.broadcast_sfx_3d(mi.slug, "world", "survival/drink.ogg", ps.x, ps.y, ps.z, 0.8, 14.0);
-			ctx.send_speech(ps, MBUF_GAME, false, "Drank fresh stream water. Thirst " + ps.thirst + " percent.");
+			ctx.send_speech(ps, MBUF_GAME, false, "Drank fresh stream water. Hydration " + ps.thirst + " percent.");
 		}
 		return;
 	}
 
 	// 3. Find closest resource node within 2.8 tiles.
 	ResourceNode@ best = null;
+	uint best_index = 0;
 	double best_d = 2.8;
 	for (uint i = 0; i < mi.nodes.length(); i++) {
 		ResourceNode@ rn = mi.nodes[i];
-		if (rn.charges <= 0) continue;
+		if (pick != "" && pick != "res:" + i) continue;
 		double dist = get_3d_distance(ps.x, ps.y, ps.z, rn.x, rn.y, rn.z);
-		if (dist <= best_d) {
-			best_d = dist;
-			@best = @rn;
+		if (dist > best_d || mi.map.segment_occluded(ps.x, ps.y, ps.z + 1, rn.x, rn.y, rn.z + 0.6)) continue;
+		if (rn.charges <= 0) {
+			if (pick != "") {
+				int wait_sec = rn.next_respawn_ms > now_ms ? int((rn.next_respawn_ms - now_ms + 999) / 1000) : 1;
+				ctx.send_speech(ps, MBUF_GAME, false, "Depleted. Try again in " + wait_sec + " seconds.");
+				return;
+			}
+			continue;
 		}
+		best_d = dist;
+		best_index = i;
+		@best = @rn;
 	}
 	if (@best == null) {
 		ctx.send_sfx_to(ps, "self", "ui/error.ogg", ps.x, ps.y, ps.z, 0.6);
@@ -758,12 +788,14 @@ void world_handle_gather(ServerCtx@ ctx, PlayerSession@ ps, uint64 now_ms) {
 	} else if (best.type == "reeds") {
 		yield_id = "reeds";
 		yield_qty = 2;
+		sfx = "survival/gather_reeds.ogg";
 	} else if (best.type == "driftwood") {
 		yield_id = "wood";
 		yield_qty = 2;
+		sfx = "survival/gather_wood.ogg";
 	} else if (best.type == "mushrooms") yield_id = "mushroom";
-	else if (best.type == "fruit") { yield_id = "fruit"; yield_qty = 2; }
-	else if (best.type == "shells") { yield_id = "shell"; sfx = "world/splash.ogg"; }
+	else if (best.type == "fruit") { yield_id = "fruit"; yield_qty = 2; sfx = "survival/gather_fruit.ogg"; }
+	else if (best.type == "shells") { yield_id = "shell"; sfx = "survival/gather_shell.ogg"; }
 	else if (best.type == "crystals") {
 		if (eq_id != "stone_pickaxe" && eq_id != "iron_axe") {
 			ctx.send_speech(ps, MBUF_GAME, true, "Select a stone pickaxe or an iron axe to mine crystals.");
@@ -783,7 +815,7 @@ void world_handle_gather(ServerCtx@ ctx, PlayerSession@ ps, uint64 now_ms) {
 		}
 		yield_id = best.type == "iron_vein" ? "iron_ore" : "stone";
 		yield_qty = eq_id == "stone_pickaxe" ? 2 : 1;
-		sfx = "survival/mine_stone.ogg";
+		sfx = eq_id == "stone_pickaxe" || eq_id == "iron_axe" ? "survival/mine_stone.ogg" : "survival/gather_stone.ogg";
 	} else if (best.type == "berry_bush") {
 		yield_id = "berries";
 		yield_qty = 2;
@@ -791,7 +823,7 @@ void world_handle_gather(ServerCtx@ ctx, PlayerSession@ ps, uint64 now_ms) {
 	} else if (best.type == "herb_patch") {
 		yield_id = "herbs";
 		yield_qty = 1;
-		sfx = "survival/forage_berry.ogg";
+		sfx = "survival/gather_herbs.ogg";
 	}
 
 	if (!ps.add_item(yield_id, yield_qty)) {
@@ -803,6 +835,7 @@ void world_handle_gather(ServerCtx@ ctx, PlayerSession@ ps, uint64 now_ms) {
 		best.next_respawn_ms = now_ms + uint64(best.respawn_sec) * 1000;
 		if (best.type == "tree") ctx.broadcast_sfx_3d(mi.slug, "world", "survival/tree_fall.ogg", best.x, best.y, best.z, 0.9, 28.0);
 	}
+	ctx.broadcast_source(mi, best_index);
 	ctx.broadcast_sfx_3d(mi.slug, "world", sfx, best.x, best.y, best.z, 0.85, 22.0);
 	if (@ps.account != null) { ps.account.gathered_count++; ctx.accounts.dirty = true; }
 	ItemDef@ ydef = find_item(yield_id);
@@ -810,13 +843,21 @@ void world_handle_gather(ServerCtx@ ctx, PlayerSession@ ps, uint64 now_ms) {
 	ctx.send_inv(ps);
 }
 
-void world_handle_craft(ServerCtx@ ctx, PlayerSession@ ps, const string&in recipe_id) {
+void world_handle_craft(ServerCtx@ ctx, PlayerSession@ ps, const string&in recipe_id, int batches = 1, bool in_hands = false) {
 	MapInstance@ mi = ctx.player_map(ps);
 	RecipeDef@ rec = find_recipe(recipe_id);
-	if (@rec == null) {
+	if (@rec == null || batches < 1 || batches > 20) {
 		ctx.send_speech(ps, MBUF_GAME, true, "Unknown recipe.");
 		return;
 	}
+	if (in_hands && !fits_hands(rec, ps.left_hand_id, ps.right_hand_id)) {
+		ctx.send_speech(ps, MBUF_GAME, true, "Your hands changed. Choose the combination again.");
+		return;
+	}
+	// Preview the exact inventory after all costs, including space freed by
+	// consuming an entire stack. Never change the shared recipe definition.
+	RecipeDef@ cost = batch_cost(rec, batches);
+	int amount = rec.output_qty * batches;
 	if (rec.requires_fire && !world_near_emitter_campfire(ctx, mi, ps.x, ps.y, ps.z)) {
 		ctx.send_sfx_to(ps, "self", "ui/error.ogg", ps.x, ps.y, ps.z, 0.7);
 		ctx.send_speech(ps, MBUF_GAME, true, "Stand near a lit campfire to craft that.");
@@ -828,26 +869,30 @@ void world_handle_craft(ServerCtx@ ctx, PlayerSession@ ps, const string&in recip
 		return;
 	}
 	for (uint i = 0; i < rec.ing_ids.length(); i++) {
-		if (ps.count_item(rec.ing_ids[i]) < rec.ing_qtys[i]) {
+		if (ps.count_item(rec.ing_ids[i]) < cost.ing_qtys[i]) {
 			ItemDef@ missing = find_item(rec.ing_ids[i]);
 			ctx.send_sfx_to(ps, "self", "ui/error.ogg", ps.x, ps.y, ps.z, 0.7);
-			ctx.send_speech(ps, MBUF_GAME, true, "Need " + rec.ing_qtys[i] + " " + (@missing != null ? missing.name : rec.ing_ids[i]) + ".");
+			ctx.send_speech(ps, MBUF_GAME, true, "Need " + cost.ing_qtys[i] + " " + (@missing != null ? missing.name : rec.ing_ids[i]) + ".");
 			return;
 		}
 	}
-	if (!ps.can_receive(rec.output_id, rec.output_qty, rec)) {
+	if (!ps.can_receive(rec.output_id, amount, cost)) {
 		ctx.send_speech(ps, MBUF_GAME, true, "No room for the finished item. Your materials are still in your pack.");
 		return;
 	}
 	for (uint i = 0; i < rec.ing_ids.length(); i++) {
-		ps.remove_item(rec.ing_ids[i], rec.ing_qtys[i]);
+		ps.remove_item(rec.ing_ids[i], cost.ing_qtys[i]);
 	}
-	ps.add_item(rec.output_id, rec.output_qty);
+	ps.add_item(rec.output_id, amount);
 	if (rec.output_id == "fishing_rod") journal_award(ctx, ps, TASK_ROD);
 	if (rec.requires_fire && find_item(rec.output_id).category == "food") journal_award(ctx, ps, TASK_COOK);
 	ItemDef@ odef = find_item(rec.output_id);
-	ctx.broadcast_sfx_3d(ps.current_map, "world", "survival/craft_ok.ogg", ps.x, ps.y, ps.z, 0.85, 16.0);
-	ctx.send_speech(ps, MBUF_GAME, false, "Crafted " + rec.output_qty + " " + (@odef != null ? odef.name : rec.output_id) + ".");
+	string cue = "survival/craft_ok.ogg";
+	if (rec.output_id == "reed_cord") cue = "survival/bind.ogg";
+	else if (rec.output_id == "mushroom_broth" || rec.output_id == "tea" || rec.output_id == "hot_stew") cue = "survival/boil.ogg";
+	else if (rec.requires_fire && odef.category == "food") cue = "survival/grill.ogg";
+	ctx.broadcast_sfx_3d(ps.current_map, "world", cue, ps.x, ps.y, ps.z, 0.85, 16.0);
+	ctx.send_speech(ps, MBUF_GAME, false, "Crafted " + amount + " " + (@odef != null ? odef.name : rec.output_id) + ".");
 	ctx.send_inv(ps);
 }
 
@@ -907,27 +952,60 @@ void world_handle_select_hand(ServerCtx@ ctx, PlayerSession@ ps, int hand) {
 	ctx.send_inv(ps);
 }
 
+// Using a held tool targets a compatible resource, never an overlapping gate,
+// drink or loot drop. Keep the ordinary interact command available separately.
+void harvest_with_tool(ServerCtx@ ctx, PlayerSession@ ps, const string&in tool, uint64 now) {
+	MapInstance@ mi = ctx.player_map(ps);
+	if (@mi == null) return;
+	int best = -1;
+	double nearest = 2.8;
+	bool empty = true;
+	for (uint i = 0; i < mi.nodes.length(); i++) {
+		ResourceNode@ n = mi.nodes[i];
+		bool timber = (n.type == "tree" || n.type == "driftwood") && tool != "stone_pickaxe";
+		bool mine = (n.type == "rock" || n.type == "iron_vein" || n.type == "crystals") && tool != "stone_axe";
+		if (!timber && !mine) continue;
+		double d = get_3d_distance(ps.x, ps.y, ps.z, n.x, n.y, n.z);
+		if (d > 2.8 || mi.map.segment_occluded(ps.x, ps.y, ps.z + 1, n.x, n.y, n.z + 0.6)) continue;
+		if (best >= 0 && ((!empty && n.charges == 0) || (empty == (n.charges == 0) && d >= nearest))) continue;
+		best = int(i);
+		nearest = d;
+		empty = n.charges == 0;
+	}
+	if (best < 0) {
+		string material = tool == "stone_axe" ? "wood" : (tool == "stone_pickaxe" ? "stone, ore or crystals" : "wood, stone, ore or crystals");
+		ctx.send_speech(ps, MBUF_GAME, false, "No " + material + " in reach.", "Use {scan} to look nearby.");
+		return;
+	}
+	end_rest(ctx, ps);
+	world_handle_gather(ctx, ps, now, "res:" + best);
+}
+
 void world_handle_use_item(ServerCtx@ ctx, PlayerSession@ ps, uint64 now_ms) {
 	ps.reconcile_hands();
 	ItemStack@ eq = ps.active_item();
 	if (@eq == null || ps.active_hand == 0) {
 		if (ps.left_hand_id.length() > 0 || ps.right_hand_id.length() > 0) {
-			ctx.send_speech(ps, MBUF_GAME, false, "No hand selected. Press 1 for left hand or 2 for right hand.");
+			ctx.send_speech(ps, MBUF_GAME, false, "No hand selected.", "Press {hand_left} for the left hand or {hand_right} for the right hand.");
 		} else {
-			ctx.send_speech(ps, MBUF_GAME, false, "Both hands are empty. Press I to open inventory.");
+			ctx.send_speech(ps, MBUF_GAME, false, "Both hands are empty.", "Press {inventory} to open inventory.");
 		}
 		return;
 	}
 	ItemDef@ def = find_item(eq.id);
 	if (@def == null) return;
 	string hlabel = ps.active_hand == 1 ? "left hand" : "right hand";
-	if (eq.id == "fishing_rod") {
+	if (eq.id == "reed_mat") { toggle_rest(ctx, ps, now_ms); return; }
+	if (eq.id == "water_flask_empty") { world_handle_gather(ctx, ps, now_ms, "fill"); return; }
+	if (eq.id == "fishing_rod" || eq.id == "cast_net") {
+		end_rest(ctx, ps);
 		expedition_fish(ctx, ps, now_ms);
 		return;
 	}
 	if (def.category == "food" || def.category == "drink" || def.category == "med") {
 		if (now_ms < ps.next_use) return;
-		if (eq.id == "water_flask_full" && !ps.can_receive("water_flask_empty", 1) && ps.count_item(eq.id) > 1) {
+		string used_id = eq.id;
+		if (used_id == "water_flask_full" && !ps.change_flask(false)) {
 			ctx.send_speech(ps, MBUF_GAME, true, "Make room in your pack for the empty flask.");
 			return;
 		}
@@ -941,15 +1019,19 @@ void world_handle_use_item(ServerCtx@ ctx, PlayerSession@ ps, uint64 now_ms) {
 			ps.fracture_until_ms = 0;
 			cured_fracture = true;
 		}
-		string used_id = eq.id;
-		ps.remove_item(used_id, 1);
-		if (used_id == "water_flask_full") ps.add_item("water_flask_empty", 1);
+		if (used_id != "water_flask_full") ps.remove_item(used_id, 1);
 		string sfx = def.category == "drink" ? "survival/drink.ogg" : (def.category == "med" ? "survival/bandage.ogg" : "survival/eat.ogg");
 		if (used_id == "raw_fish" || used_id == "cooked_fish") sfx = "survival/eat_fish.ogg";
 		if (used_id == "raw_meat" || used_id == "cooked_meat" || used_id == "smoked_meat") sfx = "survival/eat_meat.ogg";
 		ctx.broadcast_sfx_3d(ps.current_map, "actors", sfx, ps.x, ps.y, ps.z, 0.8, 12.0);
+		if (ps.hp == 0) {
+			ctx.send_inv(ps);
+			world_kill_env(ctx, ps, "eating " + def.name.lower());
+			return;
+		}
 		string extra = cured_fracture ? " Fracture healed." : "";
-		ctx.send_speech(ps, MBUF_GAME, false, "Used " + def.name + "." + extra + " Health " + ps.hp + ", hunger " + ps.hunger + ", thirst " + ps.thirst + ".");
+		if (used_id == "water_flask_full") extra = " The empty flask is in your " + hlabel + ".";
+		ctx.send_speech(ps, MBUF_GAME, false, "Used " + def.name + "." + extra + " Health " + ps.hp + ", food " + ps.hunger + ", hydration " + ps.thirst + ".");
 		ctx.send_inv(ps);
 	} else if (def.category == "armor") {
 		ps.equipped_armor_id = def.id;

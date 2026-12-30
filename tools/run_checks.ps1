@@ -88,19 +88,40 @@ try {
     # A typo in a spoken shortcut would read the placeholder to the player.
     $bindings = [regex]::Matches((Get-Content -Raw -LiteralPath 'client\includes\profile.nvgt'), 'KeyBind\("([a-z_]+)"') |
         ForEach-Object { $_.Groups[1].Value }
+    $bindings += @(0..6 | ForEach-Object { "belt_$_" })
     $sources = @('client\client.nvgt', 'common\expeditions.nvgt') +
+        @(Get-ChildItem -LiteralPath 'server\includes' -Filter '*.nvgt' -File | ForEach-Object { 'server\includes\' + $_.Name }) +
         @(Get-ChildItem -LiteralPath 'client\includes' -Filter '*.nvgt' -File | Select-Object -ExpandProperty FullName)
     foreach ($source in $sources) {
-        $hints = Get-Content -LiteralPath $source | Where-Object { $_.Contains('key_hint(') -or $source -eq 'common\expeditions.nvgt' }
-        foreach ($token in [regex]::Matches(($hints -join " "), '\{([a-z_]+)\}')) {
+        $hints = Get-Content -LiteralPath $source | Where-Object {
+            $_.Contains('key_hint(') -or $source -eq 'common\expeditions.nvgt' -or
+                ($source.StartsWith('server\includes\') -and $_ -match '"[^"]*\{[a-z0-9_]+\}[^"]*"')
+        }
+        foreach ($token in [regex]::Matches(($hints -join " "), '\{([a-z0-9_]+)\}')) {
             if ($bindings -cnotcontains $token.Groups[1].Value) { throw "Unknown key $token in $source" }
         }
     }
     Write-Host "PASS spoken controls and remapping references"
-    foreach ($chk in @("tools\common_check.nvgt", "tools\map_check.nvgt", "tools\auth_check.nvgt", "tools\asset_check.nvgt", "tools\client_profile_check.nvgt", "tools\offline_check.nvgt", "tools\expedition_check.nvgt")) {
+    foreach ($chk in @("tools\common_check.nvgt", "tools\map_check.nvgt", "tools\auth_check.nvgt", "tools\asset_check.nvgt", "tools\client_profile_check.nvgt", "tools\offline_check.nvgt", "tools\expedition_check.nvgt", "tools\field_check.nvgt")) {
         Write-Host "Running $chk..."
         & $Nvgt $chk
         if ($LASTEXITCODE -ne 0) { throw "Check failed: $chk (exit $LASTEXITCODE)" }
+    }
+
+    # Restrict simulated events to the test process and restore the caller's SDL settings.
+    $drivers = @('SDL_VIDEODRIVER','SDL_VIDEO_DRIVER','SDL_AUDIODRIVER','SDL_AUDIO_DRIVER')
+    $savedDrivers = @{}
+    try {
+        foreach ($driver in $drivers) {
+            $savedDrivers[$driver] = [Environment]::GetEnvironmentVariable($driver, 'Process')
+            [Environment]::SetEnvironmentVariable($driver, 'dummy', 'Process')
+        }
+        & $Nvgt 'tools\menu_input_check.nvgt'
+        if ($LASTEXITCODE -ne 0) { throw 'Virtual keyboard test failed' }
+    } finally {
+        foreach ($driver in $savedDrivers.Keys) {
+            [Environment]::SetEnvironmentVariable($driver, $savedDrivers[$driver], 'Process')
+        }
     }
 
     & $Nvgt "tools\sound_pack_check.nvgt" -- --full
