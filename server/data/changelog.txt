@@ -1,3 +1,8 @@
+v3.1.0  Expeditions
+Press F7 for travel, trade, requests and three PK arenas. Open the field journal with J and follow signal trails with M, Q and O.
+Press Y for OOC. Offline survivors talk in English or Swedish, travel with you, offer deliveries and host a quiz.
+Use Ctrl S to save offline and F11 for a guide to the controls. Learn Game Sounds now has a searchable library of 7,985 recordings.
+
 v1.0.0: Initial release of Wildlands Online!
 v1.0.0: Added Survival Base Builder (walls, lockable doors with sound occlusion, chests, watchtowers, beacons).
 v1.0.0: Added Interactive Audio Map Builder (F8 for Builder+ rank) with live server reload.

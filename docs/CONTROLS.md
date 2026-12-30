@@ -1,74 +1,56 @@
-# Controls Specification — Wildlands Online v2
+# Wildlands 3.1 keyboard reference
 
-All in-game controls support full remapping in **Settings -> Key Remapping** (with conflict confirmation and Reset to Defaults).
+These are the default bindings. Use **Settings → Key Remapping** to change individual actions. **F11 → My current keyboard assignments** reads the actual bindings. The list includes actions added in 3.1 even when you load an older profile.
 
-## 1. Main Menu, Menus & Forms
-- **Play Offline** starts or resumes one local world. Open `Wildlands.exe` in the game folder, choose the first menu item and press **Enter**. Keep `client/sounds` and `server/maps` in place. No server program, internet connection or sign-in is needed. To skip the menu, run `Wildlands.exe --offline`.
-- **Escape → Save and Return to Main Menu** saves the offline character and built structures. The game also autosaves every ten seconds. Offline saves live in the `offline` folder of your Wildlands profile, separate from online accounts.
-- **Connect** uses the address supplied with `--host` or the server configured in `MAIN_SERVER_HOST`. With no server configured, choose **Play Offline**, **Enter Server Address** or **Back**. In the address form, type the hostname or IPv4 address, press **Tab** for the port and **Enter** to connect. **Escape** cancels. In source builds, **F1** selects the configured main server and **F2** selects localhost (`127.0.0.1`).
-- **Credits** *(Main Menu)*: Studio credits and developer note (`LC Boy`).
-- **Up / Down**: Move between menu items or list options (speaks item & position; wraps cleanly)
-- **First Letter / Ctrl+F / Ctrl+G**: Jump by initial letter, text search, or item index
-- **Home / End**: First / last item
-- **Enter / Space**: Select / activate / toggle checkbox
-- **Tab / Shift+Tab** (in Forms): Next / previous field
-- **Left / Right** (on Sliders): Adjust value with live audio sample preview
-- **Escape**: Cancel / back
+## Menus and sessions
 
-## 2. In-Game Movement, 3D Orientation & Stair Climbing
-- **W / Up Arrow**: Walk forward (relative to facing)
-- **S / Down Arrow**: Walk backward
-- **A / D**: Strafe left / right
-- **Left / Right Arrow**: Snap-turn left / right (`45°` default, `90°` configurable in Settings) and speak compass heading
-- **Shift + Left / Right Arrow**: Smooth turn continuously (for bisecting 3D sounds by ear)
-- **Shift (held while walking)**: Sprint (consumes Stamina; disabled when fractured)
-- **Shift + Space**: Jump (horizontal clearance and obstacle hop)
-- **`PageUp` / `PageDown`**: Climb up / descend down staircases (`P|...|stairs`) — footsteps play on the builder-selected staircase surface
+- **Up / Down** move between options. **Home / End** go to the ends. Type the first letter to jump to an item. **Ctrl+F** searches and **Ctrl+G** jumps by index in standard menus.
+- **Enter** selects, **Escape** goes back. **Tab / Shift+Tab** move between fields on forms. **Left / Right** change slider values.
+- **Play Offline** starts or resumes one local world. You can also launch `Wildlands.exe --offline`. Keep the extracted game folders together.
+- **Offline characters and new world** lets you create a separate character or choose a saved character. Play Offline continues with the last one you chose.
+- **Ctrl+S** saves offline progress. **F10 / Escape** opens the pause menu, including **Save and Return to Main Menu**. The first pause screen and keyboard help stop the offline clock. Multiplayer keeps running. The game autosaves every ten seconds.
+- **Connect → Enter Server Address** accepts a host name or IPv4 address. Tab checks the port (default 7100). In a source build, **F1** selects the configured main server and **F2** selects localhost from the main menu.
+- **Learn Game Sounds** includes a searchable recording library. Enter plays a recording. Escape stops it and returns. **Settings** includes sound pack, menu music, speech, mixer, key and bot options.
 
-## 3. STW-Style 6-Category Tracker & Acoustic Sonar
-Tracker categories: **All**, **Objects**, **Items**, **Animals**, **Structures**, **Players**.
-The browsable tracker list strictly includes targets within **`30` steps** (`TRACKER_MAX_DIST = 30.0`); an active lock holds out to **`35` steps** (`EARSHOT_RADIUS`) before announcing lost track.
-- **`Ctrl + Equals (=)` / `Ctrl + Minus (-)`**: Switch tracker category forward / backward
-- **`Equals (=)` / `Minus (-)`**: Step next / previous target inside the current category (plays directional sonar-free radar preview ping + speaks relative direction, step count, elevation, and index)
-- **`Backspace`**: Start live 3D radar beacon tracking on the focused or nearest target
-- **`Shift + Backspace`**: Stop active radar tracking
-- **`O`**: Speak live relative direction, step distance, and height of the tracked or focused target (`"<Target>, behind and to your left, 12 steps"`)
-- **`V`**: Acoustic Sonar Sweep (directional wall/object reflection sweep)
+## Walk, listen and navigate
 
-## 4. Actions, Combat & Survival
-- **`E` / `Enter`**: Context Interact (use Map Portal `D`, drink at water, gather node, open/close Door, open Chest)
-- **`F`**: Primary Attack / Swing equipped weapon or shoot Bow
-- **`G`**: Block / Guard (reduces incoming melee damage)
-- **`Space`**: Use or equip the item in the currently selected hand (equips weapon/tool/armor, consumes food/drink/med, or places kit)
-- **`1` / `2`**: Select & announce **Left Hand (`1`)** or **Right Hand (`2`)**; press the same hand key a second time while selected to stow the item back into the backpack and empty that hand
-- **`I`**: Open Inventory & Backpack menu (plays backpack open/close audio; **`Up` / `Down`** browse items, **`Left Arrow`** holds item in Left Hand, **`Right Arrow`** holds item in Right Hand — holding the same item in both hands requires quantity >= 2)
-- **`C`**: Open Crafting menu
-- **`B`**: Open Survival Building menu (place wall/door/floor/stairs/campfire/chest/bench/beacon)
-- **`L`**: Lock / Unlock targeted Door or Chest; **`R`**: Repair targeted Structure; **`Ctrl+Delete`**: Demolish owned Structure
+- **W / Up** move forward. **S / Down** move backward. **A / D** sidestep left or right.
+- **Left / Right** turn by 45 degrees (90 optional). Hold **Shift** for smooth turns. Hold **Shift** while walking to sprint. A fracture prevents sprinting.
+- **Shift+Space** jumps. **Page Up / Page Down** ascend and descend stairs. Walk normally on ramps.
+- **X** reads the map, zone, position and surface. **K** reads your heading. **H** reads health, hunger, thirst, stamina, warmth, injury, time and weather.
+- **M** lists map landmarks including outposts and portals. On a signal map, choose an outbound or return trail. Follow the spoken stages, turn with **Q**, walk with **W** and use **E** at the station.
+- **Minus / Equals** browse nearby targets. Hold **Ctrl** to change category between All, Objects, Items, Animals, Structures and Players. The nearby list covers 30 steps. Tracking can hold a moving target up to 35 steps. Landmarks and trails can guide you beyond that range.
+- **Backspace** starts tracking. **Shift+Backspace** stops it. **O** reads direction, distance and height. **Q** turns you toward the target.
+- **T** tracks the nearest player or arena rival. **Shift+T** tracks an animal. **V** sends a sonar sweep. **F6** toggles built beacons and map pulses.
 
-## 5. Audio Map Builder (`F8`), `/maps` Navigation & Staff Panel (`F9`)
-- **`/maps`** (or `/map`, **`Builder`+** via `/` modal chat): Open the **Server Maps Directory**; press **`Enter`** on any map to teleport to its spawn and select it for editing.
-- **`F8`** (`Builder`+): Open the **STW Audio Map Builder Hub** (Add Elements & Animal Spawn Zones, Line Manager + 3D Bounds Ping, Coordinate Clipboard, Create New Map Templates, Clone Map, Switch Active Map Edit-Only, Map Header Rules/Reverb, Undo, Noclip, Validate, Save, Hot-Reload).
-  - In **Free-Roam Cursor Mode**: **Arrows / PageUp / PageDown** step cursor `(X, Y, Z)`, **`M`** marks Corner 1, **`Shift+M`** marks Corner 2, **`B` / `Enter`** opens Cursor Palette, **`Ctrl+S`** saves & reloads, **`F8`** exits cursor mode.
-- **`F9`** (`Moderator`+): Open the **Categorized Staff Panel** (Account Directory with `Online` & `Last seen` timestamps, View All Maps `/maps`, Target Actions, Developer Server Lifecycle Shutdown/Restart, World Controls, Coordinate Teleport, Telemetry, Audit Logs & Player Reports).
+## Use your hands and survive
 
-## 6. Chat, Buffers & Standardized Online Status Keys (`F1`–`F6`, `F11`–`F12`, `P`)
-- **`/`**: Open Modal Chat input (`Enter` sends, `Escape` cancels; supports `/pm <user> <msg>`, `/r <msg>`, `/local <msg>`, `/global <msg>`, `/team <msg>`, `/emote <text>`, `/report <msg>`, `/sc <msg>`, `/maps` for Builder+, `/who`, `/near`, `/uptime`, `/ping`, `/motd`)
-- **`,` / `.`** *(Comma / Period ONLY; PageUp/PageDown reserved for stairs)*: Switch Message Buffer channel (`All`, `Chat`, `Messages`, `Social`, `Game`, `System`)
-- **`[` / `]`**: Browse buffer history (older / newer line); **Home / End** in buffer mode or **Shift+[ / ]**: Oldest / newest line
-- **`` ` `` (Backtick) or `Ctrl+R`**: Repeat last spoken line
-- **`Ctrl+M`**: Mute/unmute focused buffer channel
-- **`Ctrl+C`**: Copy focused buffer line to clipboard
-- **`H`**: Read Health, Hunger, Thirst, Stamina, Warmth, Fracture status, Time & Weather
-- **`X`**: Read Map Name, Zone Name, `(X, Y, Z)` Coordinates, and Surface (or `in mid-air`)
-- **`K`**: Read Compass Facing
-- **`F1`**: Who Is Online (player count, ranks, friends, locations)
-- **`F2`**: Server Uptime
-- **`F3`**: Measure Ping (ms + quality verdict)
-- **`F4`**: Read live server Message of the Day (ignored when `Alt` is held)
-- **`F5`**: Social Menu (Online Players, Friends, Block, Duels, Leaderboard, Profile, Staff shortcuts)
-- **`F6`**: Toggle periodic Beacon 3D audio cues on/off (saved to profile)
-- **`P`**: Who Is Near (players within earshot on current map with relative direction & steps)
-- **`F11` / `Shift+F1`**: Context Help
-- **`F12`**: Copy last spoken line to clipboard
-- **`F10` / `Escape`**: In-Game Pause Menu (includes server-only News & Changelog)
+- **E / Enter** interact, gather, take a drop, drink, fill a flask, use a portal, open a door or chest, or restore a signal.
+- **I** opens the backpack. Browse with **Up / Down**, assign with **Left / Right**, use with **Enter**, drop a quantity with **Delete**. To carry the same item in both hands you need two.
+- **1 / 2** select the left or right hand. Press the same key again to stow that hand. **Space** uses the held item. **F** attacks with it. Hold **F** for repeated strikes or shots. **G** guards.
+- **C** opens crafting. **B** places a building kit. **L** locks or unlocks a door or chest. **R** repairs. **Ctrl+Delete** demolishes an owned structure.
+- To fish, make a rod from two wood and two reeds or buy one at camp. Within three steps of water, **Space** casts. Stand still. At the bite cue press **Space** within three seconds. Use **C** near a fire to cook.
+
+## Expeditions and PK
+
+- **F7** opens expeditions. At a safe outpost you can travel, buy or sell supplies and join a PK match. Finish your duel and wait six seconds after taking damage before travelling. Walk to a portal to travel on foot.
+- **J** opens the journal. **Tab** reads a summary, or your score in a match. **F7 → Requests from survivors** lists eight offline deliveries. Choose a person and **Hand over** when close enough. A normal gift via **F5** is separate.
+- **F7 → PK arenas** offers Breakwater Ring, Echo Foundry and Dune Watch. Each has three offline rivals. In multiplayer, wait for a second player.
+- In a match **1 / 2 / 3** select a sword, bow or spear. You get twelve arrows at each spawn. **T** and **Q** help you aim. **F** attacks, **G** guards. Respawn protection lasts four seconds or until you attack.
+- First to five points wins. At four minutes the highest score wins, with a draw on a tie. Rounds restart after twelve seconds. **F7** or `/pk leave` returns you to camp. Loan equipment stays in the arena.
+
+## Conversation and messages
+
+- **Y** opens OOC, the out-of-character channel. **Shift+Y** reads its latest line. **Slash** opens general chat. **Ctrl+Y** opens the command line with the slash filled in. Enter sends and Escape cancels. Slash commands entered in OOC use the command parser and stay out of public recall.
+- **Left / Right** review characters. Hold **Ctrl** for words. **Home / End** move to either end. **Backspace / Delete** remove a character. **Up / Down** read the line. **Ctrl+Up / Ctrl+Down** recall sent messages and restore your draft. **Ctrl+U** clears and **Ctrl+V** pastes.
+- Use `/ooc message`, `/global message`, `/local message`, `/team message`, `/emote text`, `/pm name message`, `/r reply` or `/help`. **F5** also offers private messaging and blocking. Staff can use `/sc message`. Use `/report @name details` for a report.
+- Offline, try `Mira, where is the water?`, `tell me more`, `Mira, follow me`, `Mira, stay here`, `Otis, can I help?` or `quiz`. Type A, B or C in the same conversation, or `cancel` to stop the quiz. `/follow Mira` and `/stay Mira` work in quiet mode.
+- **F7 → Bot language, chat and difficulty** controls English, Swedish or automatic language, chatter frequency and combat difficulty. In private-only mode, use a PM to speak to a bot.
+- **Comma / Period** change channels. **[ / ]** browse older and newer messages. Hold **Shift** to jump to the first or last line. **Ctrl+M** toggles mute, **Ctrl+C** copies the focused line, **Ctrl+R** or **Grave** repeats speech and **F12** copies the last spoken line.
+
+## Players, duels and server tools
+
+- **F1** lists players. **P** reads nearby players. **F2** gives uptime, **F3** measures ping and **F4** reads announcements.
+- **F5** opens player actions, friends, profiles, duels and the leaderboard. Use `/duel name` to challenge, `/accept name` to accept. Offline camp survivors accept on the same map. Duels last up to two minutes.
+- **F8** opens the [map builder](BUILDER_GUIDE.md) with Builder rank. Use `/maps` to list maps. In cursor mode the arrows and Page keys move the cursor, **M / Shift+M** mark corners, **B / Enter** open the palette, **Ctrl+S** saves the map and **F8** exits cursor mode.
+- **F9** opens the [staff panel](STAFF_GUIDE.md) with Moderator rank. **F11 / Shift+F1** opens controls in play and repeats builder help in cursor mode.

@@ -1,11 +1,11 @@
-# Architecture — Wildlands Online v2
+# Wildlands 3.1 architecture
 
 ## 1. Offline and online play
 Both modes use the world loader, packet handlers, simulation and snapshots in `server/includes/runtime.nvgt`.
 - **Play Offline** creates a single-player `ServerCtx` in the game process. `OfflineGame` sends actions directly to the shared handlers and queues replies for the client pump. No ENet socket is opened. A profile lock protects the save while the world is open. The maps come from `server/maps` and the local player, structures and log live under `<profile>/offline`.
 - **Connect** uses the existing ENet protocol and online account wallet.
-- **`server/` (`server/server.nvgt` -> `server/server.exe`)**: Dedicated authoritative server loading all `maps/*.map`, persistent `data/accounts.dat` (`ACCOUNTS_V2`), `data/world_objects.dat`, `data/reports.dat`, `data/motd.txt`, `data/changelog.txt`, and `data/devs.txt`.
-- **`client/` (`client/client.nvgt` -> `client/client.exe`)**: Game with Steam Audio HRTF `sound_pool`, 7-layer mixer, low-pass occlusion + overhead rain muffling, STW 6-category tracker (`<= 30` tile list scan), 6-channel navigable message buffers, `F8` STW Builder Hub, and `F9` Staff Panel.
+- The dedicated server in `server/server.nvgt` loads `server/maps`, `ACCOUNTS_V3`, world objects, reports, announcements and the host’s developer list.
+- The client in `client/client.nvgt` combines spatial audio, a six-category tracker, map trails, seven message channels, the map builder and the staff panel.
 
 On Windows, run `nvgt -c client/client.nvgt` and copy the resulting executable to `Wildlands.exe` in the project root. If NVGT produces `client/client.zip`, extract the executable first. The same game also runs from `client/client.exe`. The full test script `tools/run_checks.ps1` builds both binaries, creates the root executable and tests offline startup before launching a dedicated server. Use `-Nvgt` to specify a compiler outside `C:\nvgt`.
 
@@ -22,7 +22,7 @@ On Windows, run `nvgt -c client/client.nvgt` and copy the resulting executable t
 - `CH_SPEECH (0)` Reliable: Urgent HUD/combat/staff speech
 - `CH_AUDIO (1)` Reliable: 3D spatial sound cues
 - `CH_CONTROL (2)` Reliable: Auth, chunked multi-map transfers, inventory/building/chests, `BUILDMAP`/`BM_*`, `STAFF`/`ST_*`, `REPORT`
-- `CH_CHAT (3)` Reliable: Global, Local, Team, PM, Emote, and Staff (`/sc`) chat
+- `CH_CHAT (3)` carries global, OOC, local, team, private, emote and staff messages reliably.
 - `CH_SNAPSHOT (4)` Unreliable: Earshot-scoped entities + `fractured` vitals
 - `CH_INPUT (5)` Unreliable: Client input mask (`IN_FWD..IN_CLIMB_DOWN`) + facing
 
@@ -30,3 +30,21 @@ On Windows, run `nvgt -c client/client.nvgt` and copy the resulting executable t
 - Atomic file writes (`.tmp` -> `.bak` -> target) for accounts, world objects, player reports, and `.map` saves.
 - Fatal refusal on corrupt primary databases (never silently wipes data).
 - Graceful Shutdown / Restart countdown: broadcasts timed warnings, flushes all stores, closes ENet socket cleanly (`--bind-delay-ms` on restart relaunch), and invokes `run()` when restarting.
+
+## Expedition simulation
+
+- `server/includes/runtime.nvgt` dispatches both network packets and local input. `OfflineGame` owns the simulation clock, save lock and message queue. Only the local player's packets reach the UI. The dedicated server uses ENet.
+- The seven outposts link the valley and citadel with five new signal maps. `client/includes/trails.nvgt` lists waypoints and stair transitions. The tracker speaks the next stop when the player reaches it.
+- `survivors.nvgt` controls eight camp residents and three rivals in each of three PK maps. They use player sessions without account credentials. A follower keeps a bounded trail of grounded positions, takes stairs, searches a local patch for detours and can spend dressings on the leader.
+- `offline_chat.nvgt` schedules replies and background dialogue. A channel owns its own subject and a few categorical preferences. Each private recipient has separate memory. Background chat pauses for fights, fishing and other attention-sensitive moments. The conversation system has no network dependency.
+- `expeditions.nvgt` handles the journal, trade, fishing, requests and travel. `arenas.nvgt` manages timers, equipment, spawns and score. Saving or leaving during a visit uses the player's camp position and regular inventory.
+
+## Verification on Windows
+
+Run the following from the repository root with NVGT 0.90.0-dev and no other server using the test ports 7198 and 7199.
+
+```powershell
+.\tools\run_checks.ps1 -Nvgt 'C:\nvgt\nvgt.exe'
+```
+
+The script compiles both programs, extracts NVGT archives when needed and updates `Wildlands.exe`. It runs the shared simulation, profile, map and sound checks, visits all five trails in both directions, plays arena rounds, simulates a failed save and reconnects real clients to a restarted localhost server. The game smoke tests use isolated profiles. `--verify-pack` during a smoke test also requires the distributed library and streams sample recordings. See [audio tests](AUDIO.md) for a complete decoder pass.
