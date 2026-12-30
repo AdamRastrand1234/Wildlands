@@ -275,16 +275,22 @@ int capture_single_key(const string&in action_label, ui_pump_fn@ pump = null) {
 	return -1;
 }
 
+// Rebuild the entire list because changing Use can change the Jump shortcut.
+void fill_keybinds(audio_form@ f, int list, ClientProfile@ prof, int pos) {
+	f.clear_list(list);
+	for (uint i = 0; i < prof.keybinds.length(); i++) {
+		KeyBind@ kb = prof.keybinds[i];
+		f.add_list_item(list, kb.label + ", " + prof.binding_name(kb.action), kb.action);
+	}
+	f.set_list_position(list, pos, false);
+}
+
 void show_keybinds_form(ClientProfile@ prof, ui_pump_fn@ pump = null) {
 	if (@prof == null) return;
 	audio_form f;
 	f.create_window("Key Remapping", false, true);
 	int f_list = f.create_list("Key Bindings", 0, false, true);
-	for (uint i = 0; i < prof.keybinds.length(); i++) {
-		KeyBind@ kb = prof.keybinds[i];
-		f.add_list_item(f_list, kb.label + ": " + key_code_name(kb.key), kb.action);
-	}
-	f.set_list_position(f_list, 0, false);
+	fill_keybinds(f, f_list, prof, 0);
 	int f_rebind = f.create_button("Rebind Selected Key", true, false);
 	int f_reset = f.create_button("Reset All to Defaults", false, false);
 	int f_done = f.create_button("Done", false, true);
@@ -302,11 +308,7 @@ void show_keybinds_form(ClientProfile@ prof, ui_pump_fn@ pump = null) {
 		if (f.is_pressed(f_reset)) {
 			prof.reset_keybinds();
 			prof.save_settings();
-			f.clear_list(f_list);
-			for (uint i = 0; i < prof.keybinds.length(); i++) {
-				f.add_list_item(f_list, prof.keybinds[i].label + ": " + key_code_name(prof.keybinds[i].key), prof.keybinds[i].action);
-			}
-			f.set_list_position(f_list, 0, false);
+			fill_keybinds(f, f_list, prof, 0);
 			g_audio.play_ui_cue("menu_select.ogg", 0.8f);
 			say("All keys restored to defaults.", true);
 			continue;
@@ -320,14 +322,12 @@ void show_keybinds_form(ClientProfile@ prof, ui_pump_fn@ pump = null) {
 				string conflict = prof.bind_conflict_label(kb.action, nk);
 				kb.key = nk;
 				prof.save_settings();
-				f.delete_list_item(f_list, pos, false, false);
-				f.add_list_item(f_list, kb.label + ": " + key_code_name(kb.key), kb.action, pos);
-				f.set_list_position(f_list, pos, false);
+				fill_keybinds(f, f_list, prof, pos);
 				if (conflict.length() > 0) {
 					g_audio.play_ui_cue("error.ogg", 0.7f);
-					say(kb.label + " set to " + key_code_name(nk) + ". Warning: also bound to " + conflict + ".", true);
+					say(kb.label + " set to " + prof.binding_name(kb.action) + ". Also bound to " + conflict + ".", true);
 				} else {
-					say(kb.label + " set to " + key_code_name(nk) + ".", true);
+					say(kb.label + " set to " + prof.binding_name(kb.action) + ".", true);
 				}
 			}
 			f.focus(f_list);

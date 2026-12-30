@@ -154,7 +154,7 @@ bool handle_auth_flow(const string&in host, uint16 port, bool force_account_dial
 
 void speak_context_help() {
 	if (g_net.map_builder_active) {
-		say("Map Builder cursor controls: Arrow keys step cursor, Page Up and Down adjust height, M marks corner 1, Shift+M marks corner 2, B or Enter opens cursor palette and Builder Hub, Ctrl+S saves map, F8 exits cursor mode, F11 or Shift+F1 repeats help.", true);
+		say(g_profile.key_hint("Map builder. Arrow keys move the cursor. Page Up and Page Down adjust height. M marks corner one and Shift M marks corner two. {build} or Enter opens the palette. Control S saves the map. {map_builder} leaves cursor mode. {help} or Shift F1 repeats help."), true);
 	} else {
 		g_net.send_input(0, g_net.my_facing);
 		if (@g_net.offline != null) g_net.offline.elapsed.pause();
@@ -167,13 +167,12 @@ void run_world_session() {
 	g_audio.set_menu_music(false);
 	g_tracker.reset();
 	if (@g_net.offline != null && g_net.offline.first_visit) {
-		string tip = "Welcome to Wildlands. Y opens bot chat. F7 for travel, trade and PK. F11 for keyboard help.";
+		string tip = g_profile.key_hint("Welcome to Wildlands. {ooc} opens bot chat. {expeditions} for travel, trade and PK. {help} for keyboard help.");
 		add_buffer(BUF_SYSTEM, tip);
 		say(tip, false);
 	}
 	timer ping_hud_timer;
 	timer local_step_timer;
-	timer smooth_turn_timer;
 	timer input_send_timer;
 	timer frame_timer;
 	timer attack_repeat;
@@ -190,6 +189,8 @@ void run_world_session() {
 
 		g_net.pump();
 		if (g_net.state != CONN_READY) break;
+		if (g_tracker.keep_facing && (g_profile.key_down_bind("turn_left") || g_profile.key_down_bind("turn_right")))
+			g_tracker.keep_facing = false;
 		g_tracker.tick(g_net);
 
 		if (g_net.chest_open_pending) {
@@ -321,7 +322,10 @@ void run_world_session() {
 				continue;
 			}
 			if (g_profile.key_pressed_bind("target")) g_tracker.nearest(g_net, shift ? TRK_CAT_ANIMALS : TRK_CAT_PLAYERS);
-			if (g_profile.key_pressed_bind("face")) g_tracker.face(g_net);
+			if (g_profile.key_pressed_bind("face")) {
+				if (shift && @g_net.offline != null && is_pk_map(g_net.current_map_slug)) g_tracker.toggle_facing(g_net);
+				else g_tracker.face(g_net);
+			}
 			if (g_profile.key_pressed_bind("score")) {
 				if (is_pk_map(g_net.current_map_slug)) g_net.send_control("PK|status");
 				else if (g_net.expeditions && !g_net.is_guest) say(journal_summary(g_net), true);
@@ -412,16 +416,9 @@ void run_world_session() {
 		// Turning: 45/90 snap OR Shift + smooth turn for bisecting 3D sounds
 		if (!g_net.map_builder_active) {
 			if (shift) {
-				if (g_profile.key_down_bind("turn_left") && smooth_turn_timer.elapsed >= 16) {
-					smooth_turn_timer.restart();
-					g_net.smooth_facing = turn_smooth(g_net.smooth_facing, 130.0 * dt, -1);
-					g_net.my_facing = round_deg(g_net.smooth_facing);
-				}
-				if (g_profile.key_down_bind("turn_right") && smooth_turn_timer.elapsed >= 16) {
-					smooth_turn_timer.restart();
-					g_net.smooth_facing = turn_smooth(g_net.smooth_facing, 130.0 * dt, 1);
-					g_net.my_facing = round_deg(g_net.smooth_facing);
-				}
+				g_net.smooth_facing = turn_by_keys(g_net.smooth_facing, dt,
+					g_profile.key_down_bind("turn_left"), g_profile.key_down_bind("turn_right"));
+				g_net.my_facing = round_deg(g_net.smooth_facing);
 			} else {
 				if (g_profile.key_pressed_bind("turn_left")) {
 					g_net.my_facing = snap_deg(g_net.my_facing, g_profile.turn_snap_deg, -1);
@@ -452,7 +449,8 @@ void run_world_session() {
 			if (g_profile.key_down_bind("climb_down")) mask |= IN_CLIMB_DOWN;
 		}
 
-		if (mask != last_sent_mask || g_net.my_facing != last_sent_facing || input_send_timer.elapsed >= uint64(TICK_MS)) {
+		bool send_turn = g_net.my_facing != last_sent_facing && (!shift || input_send_timer.elapsed >= 16);
+		if (mask != last_sent_mask || send_turn || input_send_timer.elapsed >= uint64(TICK_MS)) {
 			g_net.send_input(mask, g_net.my_facing);
 			last_sent_mask = mask;
 			last_sent_facing = g_net.my_facing;

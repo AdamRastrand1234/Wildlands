@@ -48,6 +48,12 @@ void main() {
 	check("compass north", compass_name(0) == "north");
 	check("compass snap left from 3", snap_deg(3, 45, -1) == 0);
 	check("compass snap right from 3", snap_deg(3, 45, 1) == 45);
+	double slow = 330, fast = 330;
+	for (int i = 0; i < 50; i++) slow = turn_by_keys(slow, 0.020, false, true);
+	for (int i = 0; i < 200; i++) fast = turn_by_keys(fast, 0.005, false, true);
+	check("smooth turn integrates elapsed time across north", round_deg(slow) == 100 && round_deg(fast) == 100);
+	check("turn keys cancel each other", turn_by_keys(20, 0.02, true, true) == 20);
+	check("a long pause cannot reverse facing", abs(turn_by_keys(20, 5, true, false) - 13.5) < 0.01);
 	check("describe_target", describe_target("Wolf", 90, 0, 0, 0, 10, 4, 0) == "Wolf, ahead and to your left, 11 steps.");
 
 	init_catalog();

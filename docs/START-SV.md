@@ -10,13 +10,13 @@ Med Offline characters and new world kan du skapa en figur med eget namn eller b
 
 Menyerna och de flesta spelmeddelandena är på engelska. Botarna kan prata svenska. Tryck Y, skriv "Hej Mira!" och tryck Enter. Du kan också ställa in svenska under F7, Bot language, chat and difficulty.
 
-Bläddra med uppåt- och nedåtpil. Enter väljer och Escape går tillbaka. F11 ger hjälp och visar dina egna tangentval. Ctrl+R upprepar senaste talet. Ctrl+S sparar. Spelet sparar automatiskt var tionde sekund och när du väljer Save and Return to Main Menu i pausmenyn. F10 eller Escape öppnar pausmenyn. Tiden står stilla på den första pausskärmen i offlineläget.
+Bläddra med uppåt- och nedåtpil. Enter väljer och Escape går tillbaka. F11 ger hjälp. Hjälpen, pausmenyn, ljudövningen och ledernas vägbeskrivningar läser upp dina egna tangentval. Ctrl+R upprepar senaste talet. Ctrl+S sparar. Spelet sparar automatiskt var tionde sekund och när du väljer Save and Return to Main Menu i pausmenyn. F10 eller Escape öppnar pausmenyn. Tiden står stilla på den första pausskärmen i offlineläget.
 
 ## Börja vid bäcken
 
 Du börjar i Wildlands Valley vid X 50, Y 46. X ökar åt öster och Y åt norr. Tryck X för plats och höjd, K för riktning och H för hälsa, hunger, törst, ork och värme.
 
-W och S går framåt och bakåt. A och D går åt sidan. Vänster- och högerpil vrider dig ett steg. Håll Skift för att vrida mjukt eller springa. Skift+Mellanslag hoppar. Page Up och Page Down används i trappor.
+W och S går framåt och bakåt. A och D går åt sidan. Vänster- och högerpil vrider dig ett steg. Håll Skift för att vrida mjukt eller springa. Skift+Mellanslag hoppar. Om du ger hopp en egen tangent använder du den utan Skift. Page Up och Page Down används i trappor.
 
 1. Gå till X 49, Y 40. Tryck E för att samla vass. Gå till X 54, Y 41 och samla ved. Du kan också köpa material i lägret med F7.
 2. Tryck C och tillverka ett fiskespö, Fishing Rod. Det kostar två ved och två vass. Tryck I för ryggsäcken.
@@ -59,6 +59,7 @@ Välj F7 och PK arenas i ett säkert läger. Välj mellan Breakwater Ring, Echo 
 
 - 1 väljer svärd, 2 pilbåge och 3 spjut. Du får tolv pilar när du börjar eller återuppstår.
 - T hittar en motståndare. Q vänder dig mot målet. Håll F för att anfalla och G för att gardera.
+- I offlinearenorna kan du trycka Skift+Q för att fortsätta vända dig mot en motståndare i rörelse. Stödet pausar vid en vägg. Vrid dig med piltangenterna eller tryck Skift+Q igen för att avbryta. Du bestämmer själv när du går, anfaller och garderar.
 - Efter att du återuppstått är du skyddad i fyra sekunder eller tills du själv anfaller.
 - Tab läser upp ställningen. F7 ger dig möjlighet att lämna arenan och återgå till lägret med din vanliga utrustning.
 - Utanför arenan kan du utmana en bot på samma karta via F5 eller /duel Mira. En duell varar i högst två minuter.

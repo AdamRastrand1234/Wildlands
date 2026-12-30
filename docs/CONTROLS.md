@@ -1,6 +1,6 @@
 # Wildlands 3.1 keyboard reference
 
-These are the default bindings. Use **Settings → Key Remapping** to change individual actions. **F11 → My current keyboard assignments** reads the actual bindings. The list includes actions added in 3.1 even when you load an older profile.
+These are the default bindings. Use **Settings → Key Remapping** to change individual actions. The **F11** topics, pause menu, trail directions and audio tutorial read your current keys. **F11 → My current keyboard assignments** lists them all. The list includes actions added in 3.1 even when you load an older profile.
 
 ## Menus and sessions
 
@@ -16,7 +16,7 @@ These are the default bindings. Use **Settings → Key Remapping** to change ind
 
 - **W / Up** move forward. **S / Down** move backward. **A / D** sidestep left or right.
 - **Left / Right** turn by 45 degrees (90 optional). Hold **Shift** for smooth turns. Hold **Shift** while walking to sprint. A fracture prevents sprinting.
-- **Shift+Space** jumps. **Page Up / Page Down** ascend and descend stairs. Walk normally on ramps.
+- **Shift+Space** jumps. If you give Jump a key of its own, use that key without Shift. **Page Up / Page Down** ascend and descend stairs. Walk normally on ramps.
 - **X** reads the map, zone, position and surface. **K** reads your heading. **H** reads health, hunger, thirst, stamina, warmth, injury, time and weather.
 - **M** lists map landmarks including outposts and portals. On a signal map, choose an outbound or return trail. Follow the spoken stages, turn with **Q**, walk with **W** and use **E** at the station.
 - **Minus / Equals** browse nearby targets. Hold **Ctrl** to change category between All, Objects, Items, Animals, Structures and Players. The nearby list covers 30 steps. Tracking can hold a moving target up to 35 steps. Landmarks and trails can guide you beyond that range.
@@ -37,6 +37,7 @@ These are the default bindings. Use **Settings → Key Remapping** to change ind
 - **J** opens the journal. **Tab** reads a summary, or your score in a match. **F7 → Requests from survivors** lists eight offline deliveries. Choose a person and **Hand over** when close enough. A normal gift via **F5** is separate.
 - **F7 → PK arenas** offers Breakwater Ring, Echo Foundry and Dune Watch. Each has three offline rivals. In multiplayer, wait for a second player.
 - In a match **1 / 2 / 3** select a sword, bow or spear. You get twelve arrows at each spawn. **T** and **Q** help you aim. **F** attacks, **G** guards. Respawn protection lasts four seconds or until you attack.
+- **Shift+Q** in an offline arena keeps you facing a tracked rival or selects the nearest one. Turning pauses behind walls. Turn manually, press Shift+Q again or stop tracking to cancel. You control movement, attacks and guard.
 - First to five points wins. At four minutes the highest score wins, with a draw on a tie. Rounds restart after twelve seconds. **F7** or `/pk leave` returns you to camp. Loan equipment stays in the arena.
 
 ## Conversation and messages

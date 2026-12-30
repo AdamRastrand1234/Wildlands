@@ -56,6 +56,11 @@ void main() {
 	assert_true(key_code_name(KEY_1) == "1" && key_code_name(KEY_3) == "3", "Number keys speak their names");
 	assert_true(p2.custom_host == "play.example.org" && p2.custom_port == 7205, "custom host/port persisted");
 	assert_true(p2.get_bind_key("attack") == KEY_Z, "custom keybind persisted");
+	assert_true(p2.key_hint("{attack} to attack. Shift {face} to turn. {jump} jumps.") == "Z to attack. Shift Q to turn. Shift Space jumps.", "Spoken keys match saved settings");
+	p2.set_bind_key("jump", KEY_N);
+	assert_true(p2.key_hint("{use_hand}, {jump}, {use_hand}") == "Space, N, Space", "Separate jump doesn't require Shift");
+	p2.set_bind_key("jump", KEY_SPACE);
+	assert_true(p2.bind_conflict_label("jump", KEY_SPACE) == "" && p2.bind_conflict_label("attack", KEY_SPACE) != "", "Only jump and use may deliberately share a key");
 	assert_true(p2.get_bind_key("scanner") == 0, "legacy T scanner keybind removed");
 	assert_true(p2.get_bind_key("who") == KEY_F1 && p2.get_bind_key("uptime") == KEY_F2 && p2.get_bind_key("ping") == KEY_F3 && p2.get_bind_key("motd") == KEY_F4 && p2.get_bind_key("social") == KEY_F5, "Standardized F1-F5 binds active");
 	assert_true(p2.get_bind_key("toggle_beacons") == KEY_F6 && p2.get_bind_key("help") == KEY_F11 && p2.get_bind_key("copy_last") == KEY_F12 && p2.get_bind_key("who_near") == KEY_P, "Template P/F6/F11/F12 binds active");

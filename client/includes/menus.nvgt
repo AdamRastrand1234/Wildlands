@@ -609,8 +609,9 @@ void run_credits_menu(NetClient@ nc = null) {
 		"Creator, Game Design and Lead Developer: LC Boy",
 		"Server Architecture and Authoritative Networking: LC Boy (ENet Multi-Map Engine)",
 		"3D Spatial Audio and Acoustic Pipeline: Steam Audio HRTF, Wall Low-Pass Occlusion, and Zone Reverb",
-		"Accessibility and Screen-Reader Interface: Arrow-Key Menus, 6-Channel Message Buffers, and STW 6-Category Tracker",
-		"Audio Assets and Open-Source Attribution: Verified CC0 Sound Libraries, listed in client/sounds/CREDITS.md",
+		"Accessibility features include arrow-key menus, seven message channels and six tracking categories.",
+		"For the original built-in sound credits, see client/sounds/CREDITS.md.",
+		"The additional sound collection was supplied separately for this build. See docs/AUDIO.md.",
 		"Engine and Tooling: Built with NonVisual Gaming Toolkit (NVGT)",
 		"Developer Note from LC Boy: Perhaps this game may never be officially opened as a live public server, but it is built to serve as a useful starter template for creating a survival online audio game from scratch."
 	};
@@ -813,18 +814,18 @@ string run_pause_menu(NetClient@ nc, ClientProfile@ prof) {
 	init_std_menu(m, "Pause Menu. %0 items.");
 	m.add_item("Resume Game", "resume");
 	if (nc.expeditions) {
-		m.add_item(is_pk_map(nc.current_map_slug) ? "Arena score, weapons and exit (F7)" : "Expeditions, PK, travel and market (F7)", "exp");
-		if (!nc.is_guest) m.add_item("Field journal (J)", "journal");
-		m.add_item("Out of character chat (Y)", "ooc");
+		m.add_item(prof.key_hint(is_pk_map(nc.current_map_slug) ? "Arena score, weapons and exit ({expeditions})" : "Expeditions, PK, travel and market ({expeditions})"), "exp");
+		if (!nc.is_guest) m.add_item(prof.key_hint("Field journal ({journal})"), "journal");
+		m.add_item(prof.key_hint("Out of character chat ({ooc})"), "ooc");
 	}
-	m.add_item("Landmarks and trails (M)", "map");
-	m.add_item("Keyboard help (F11)", "help");
-	m.add_item("Inventory (I)", "inv");
-	m.add_item("Crafting (C)", "craft");
-	m.add_item("Survival Building (B)", "build");
-	if (nc.my_rank >= RANK_BUILDER) m.add_item("Audio Map Builder Hub (F8)", "mapbuild");
-	m.add_item("Social and Online Players (F5)", "social");
-	if (nc.my_rank >= RANK_MOD) m.add_item("Staff Panel (F9)", "staff");
+	m.add_item(prof.key_hint("Landmarks and trails ({landmarks})"), "map");
+	m.add_item(prof.key_hint("Keyboard help ({help})"), "help");
+	m.add_item(prof.key_hint("Inventory ({inventory})"), "inv");
+	m.add_item(prof.key_hint("Crafting ({craft})"), "craft");
+	m.add_item(prof.key_hint("Survival Building ({build})"), "build");
+	if (nc.my_rank >= RANK_BUILDER) m.add_item(prof.key_hint("Audio Map Builder Hub ({map_builder})"), "mapbuild");
+	m.add_item(prof.key_hint("Social and Online Players ({social})"), "social");
+	if (nc.my_rank >= RANK_MOD) m.add_item(prof.key_hint("Staff Panel ({staff_panel})"), "staff");
 	m.add_item("Settings and 7-Layer Mixer", "settings");
 	m.add_item("Interactive Audio Tutorial", "tutorial");
 	m.add_item("Guides, controls, Svensk snabbstart, builder and staff", "guides");

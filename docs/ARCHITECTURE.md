@@ -49,4 +49,6 @@ Run the following from the repository root with NVGT 0.90.0-dev and no other ser
 
 The script compiles both programs, extracts NVGT archives when needed and updates `Wildlands.exe`. It runs the shared simulation, profile, map and sound checks, visits all five trails in both directions, plays arena rounds, simulates a failed save and reconnects real clients to a restarted localhost server. The game smoke tests use isolated profiles. `--verify-pack` during a smoke test also requires the distributed library and streams sample recordings. See [audio tests](AUDIO.md) for a complete decoder pass.
 
+The additional command `nvgt tools/expedition_check.nvgt -- --rounds` plays nine full offline rounds across all arenas and skill settings. The test player navigates by client tracker positions and uses normal input packets. The check compares defeat totals and scores, and checks for a clean return to camp.
+
 To create a portable game-only ZIP, run `.\tools\package_windows.ps1` after the checks pass. The script writes `dist/Wildlands-Windows.zip`, extracts the archive into a temporary directory, compares each file with the build and verifies that a fresh offline game starts and saves. Pass `-Name AnotherName.zip` to keep multiple builds. The standard GitHub archive contains the source tree as well as the playable game.

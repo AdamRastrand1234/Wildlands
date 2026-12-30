@@ -21,7 +21,7 @@ Use **F11** for help and **Ctrl+R** to repeat speech. The game saves locally eve
 - Press **Y**, type `Mira, where can I find reeds?` and press **Enter**. Try `Mira, follow me` or `Mira, följ mig`. Offline survivors use local conversation rules in English and Swedish. Their replies use the current world, your equipment and the subject of the conversation. Type `quiz` for three questions.
 - In the valley, use **E** at **49, 40** for reeds and **54, 41** for wood. Press **C** to craft a fishing rod. Select the rod with **Enter** in **I** near water, stand still, then press **Space** at the bite. Take the catch to the hearth at **50, 50** and cook it with **C**.
 - Press **F7** in a safe outpost for travel, supplies, survivor requests or a PK arena. **J** opens the journal. **M** lists landmarks and guided trails. **Q** turns to face a target and **O** reads the remaining distance.
-- In a PK arena, use **1** for a sword, **2** for a bow or **3** for a spear. **T** tracks a rival, **F** attacks, **G** guards and **Tab** reads the score. **F7** lets you leave with your regular gear.
+- In a PK arena, use **1** for a sword, **2** for a bow or **3** for a spear. **T** tracks a rival, **F** attacks, **G** guards and **Tab** reads the score. In offline arenas, **Shift+Q** keeps you facing a moving rival until you turn manually or press it again. **F7** lets you leave with your regular gear.
 
 ## Play with other people
 

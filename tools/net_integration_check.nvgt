@@ -185,6 +185,7 @@ class TestBot {
 			y = safe_double(field(p, 4, "50"), 0.0, 5000.0, y);
 			z = safe_double(field(p, 5, "0"), -100.0, 500.0, z);
 			map_ok = false;
+			snap_ok = false;
 			snap_ents.resize(0);
 		} else if (ch == CH_CONTROL && op == "MAP_HDR") {
 			expected_chunks = uint(safe_int(field(p, 8, "1"), 1, 256, 1));
@@ -263,7 +264,7 @@ class TestBot {
 
 	string wait_for_op(uint ch, const string&in prefix, uint timeout_ms = 3000) {
 		timer t;
-		while (t.elapsed < timeout_ms) {
+		while (true) {
 			if (g_global_timer.elapsed > 65000) fail_now("Global integration timeout");
 			pump_once();
 			for (uint i = 0; i < log.length(); i++) {
@@ -273,9 +274,22 @@ class TestBot {
 					return found;
 				}
 			}
+			// Check queued packets even if the last wait ran past the deadline.
+			if (t.elapsed >= timeout_ms || !connected) break;
 			wait(5);
 		}
 		return "";
+	}
+
+	// A map switch is complete only after the control messages, all chunks
+	// and a fresh position arrive. The three may arrive on different ticks.
+	void expect_map(const string&in slug) {
+		assert_true(wait_for_op(CH_CONTROL, "MAP_TRANSFER|" + slug + "|", 5000) != "",
+			label + " transfer to " + slug + " from " + cur_map + ", connected=" + connected);
+		assert_true(wait_for_op(CH_CONTROL, "MAP_HDR|" + slug + "|", 3000) != "", label + " header for " + slug);
+		timer t;
+		while ((!map_ok || !snap_ok) && connected && t.elapsed < 3000) drain(20);
+		assert_true(cur_map == slug && map_ok && snap_ok, label + " map and position on " + slug);
 	}
 
 	void drain(uint ms = 120) {
@@ -714,15 +728,13 @@ void run_phase_1(const string&in host, uint16 port) {
 	dev.drain(200);
 	dev.log.resize(0);
 	dev.send_ctrl("ACT|interact");
-	assert_true(dev.wait_for_op(CH_CONTROL, "MAP_TRANSFER|skywatch_citadel|", 2500) != "", "Portal transferred Dev to skywatch_citadel");
-	assert_true(dev.wait_for_op(CH_CONTROL, "MAP_HDR|skywatch_citadel|", 2500) != "", "Received skywatch_citadel MAP_HDR");
-	dev.drain(300);
-	assert_true(dev.cur_map == "skywatch_citadel" && dev.map_ok, "Dev loaded skywatch_citadel live");
-	dev.drain(450);
+	dev.expect_map("skywatch_citadel");
 	assert_true(@dev.find_ent_prefix("m") == null, "Test map skywatch_citadel has zero wildlife without E spawn zones");
+	dev.log.resize(0);
 	dev.send_ctrl("STAFF|tp_loc|wildlands_valley|80|80|0");
-	assert_true(dev.wait_for_op(CH_CONTROL, "MAP_TRANSFER|wildlands_valley|", 2500) != "", "Teleported Dev back to wildlands_valley");
-	dev.drain(250);
+	dev.expect_map("wildlands_valley");
+	assert_true(abs(dev.x - 80) < 1 && abs(dev.y - 80) < 1, "Dev back at the requested valley coordinates");
+	println("PASS portal and return, map headers, chunks and positions");
 
 	// Feature 003: Dynamic BM_SPECIES, create_map template (silent none), /maps RBAC & navigation,
 	// Builder edit-only select_map & lm_tp block, Approach A E spawn timer, zone reverb, map rules & clone_map

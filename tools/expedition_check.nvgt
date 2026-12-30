@@ -321,6 +321,32 @@ void check_duels() {
 	println("PASS duel consent, interruptions and melee victory");
 }
 
+void check_turning() {
+	NetClient online;
+	online.current_map_slug = arena_ids[0];
+	g_tracker.reset();
+	g_tracker.toggle_facing(online);
+	expect(!g_tracker.keep_facing, "No automatic facing in network games");
+	// Test wraparound and the crate on x 12..14, y 12..16.
+	double old_x = client.my_x, old_y = client.my_y;
+	int old_angle = client.my_facing;
+	client.my_x = 10; client.my_y = 14; client.my_facing = 355;
+	TrackerTarget test;
+	test.category = TRK_CAT_PLAYERS;
+	test.x = 16; test.y = 14; test.z = 0;
+	g_tracker.keep_facing = true;
+	g_tracker.steer_to_rival(client, test);
+	expect(g_tracker.facing_obstructed && client.my_facing == 355, "No steering through a wall");
+	test.x = 11;
+	g_tracker.steer_to_rival(client, test);
+	expect(!g_tracker.facing_obstructed && client.my_facing == 7, "Bounded turn across north");
+	g_tracker.toggle_facing(client);
+	expect(!g_tracker.keep_facing, "Return to manual turning");
+	client.my_x = old_x; client.my_y = old_y;
+	client.my_facing = old_angle; client.smooth_facing = old_angle;
+	g_tracker.reset();
+}
+
 void check_arenas() {
 	int qty = hero.count_item("cooked_fish");
 	string hand = client.left_hand_id;
@@ -333,6 +359,7 @@ void check_arenas() {
 		MapInstance@ mi = ctx.player_map(hero);
 		expect(mi.slug == arena_ids[i] && mi.round_end > now && @hero.arena != null, "Enter " + arena_ids[i]);
 		expect(hero.hp == 100 && hero.arena.protected_until_ms > now, "Spawn protection");
+		if (i == 0) check_turning();
 		send("ACT|hand|2");
 		send("ACT|attack");
 		expect(hero.arena.arrows == 11 && hero.arena.protected_until_ms == 0, "Arena arrows and attack remove protection");
@@ -468,6 +495,87 @@ void check_requests() {
 	println("PASS all survivor requests, mining, dressing, final bonus and reload");
 }
 
+// Play a complete, unmodified round using only audible client positions and
+// ordinary movement, hand and attack commands. Scores are observations only.
+void play_pk(uint map_id, int difficulty) {
+	profile.bot_skill = difficulty;
+	client.apply_offline_settings(profile);
+	advance(3000);
+	send("PK|join|" + arena_ids[map_id]);
+	advance(500);
+	expect(client.current_map_slug == arena_ids[map_id], "Arena landing");
+	MapInstance@ mi = ctx.player_map(hero);
+	uint64 start = now;
+	int weapon = -1;
+	int all_wins = client.pk_wins;
+	int last_deaths = 0;
+	int shot_count = 0;
+	int attacks = 0;
+	uint64 next_attack = now + 800;
+	while (mi.round_end > now && now < start + 245000) {
+		TrackerTarget@[] choices = g_tracker.collect(client, TRK_CAT_PLAYERS);
+		TrackerTarget@ visible;
+		for (uint i = 0; i < choices.length(); i++) {
+			TrackerTarget@ p = choices[i];
+			if (!client.map.segment_occluded(client.my_x, client.my_y, client.my_z + 1, p.x, p.y, p.z + 1)) { @visible = p; break; }
+		}
+		if (last_deaths != hero.arena.deaths) {
+			last_deaths = hero.arena.deaths;
+			shot_count = 0;
+		}
+		if (@visible != null) {
+			if (g_tracker.active_id != visible.stable_id) {
+				g_tracker.set_target(client, visible);
+				g_tracker.toggle_facing(client);
+				expect(g_tracker.keep_facing, "Enable offline turning");
+			}
+			g_tracker.refresh_timer.force(50);
+			g_tracker.tick(client);
+			client.send_input(0, client.my_facing);
+			int pick = (visible.dist <= 2.4 ? 1 : (shot_count < 12 && visible.dist > 4 ? 2 : 3));
+			if (pick != weapon) { send("ACT|hand|" + pick); weapon = pick; }
+			if (visible.dist < 2.4 || (pick == 3 && visible.dist <= 3.0) || (pick == 2 && visible.dist < 22)) {
+				if (now >= next_attack) {
+					send("ACT|attack");
+					next_attack = now + (pick == 2 ? 960 : (pick == 3 ? 770 : 620));
+					if (pick == 2) shot_count++;
+					attacks++;
+				} else client.send_input(IN_BLOCK, client.my_facing);
+			} else client.send_input(IN_FWD | IN_SPRINT, client.my_facing);
+		} else {
+			g_tracker.reset();
+			int mid = round_deg(bearing_to(client.my_x, client.my_y, client.map.width / 2, client.map.height / 2));
+			client.send_input(IN_FWD, mid);
+		}
+		for (uint frame = 0; frame < 3; frame++) {
+			advance(60);
+			if (g_tracker.keep_facing) {
+				g_tracker.refresh_timer.force(60);
+				g_tracker.tick(client);
+			}
+		}
+	}
+	advance(100);
+	expect(mi.round_restart > now, "Round has a result");
+	int total_scores = 0, total_deaths = 0;
+	string line = "PASS " + mi.map.name + " level " + difficulty + " in " + (now - start) / 1000 + " seconds, attacks " + attacks + ". ";
+	for (uint i = 0; i < ctx.sessions.length(); i++) {
+		PlayerSession@ a = ctx.sessions[i];
+		if (!arena_member(a, mi)) continue;
+		total_scores += a.arena.score;
+		total_deaths += a.arena.deaths;
+		expect(a.arena.score <= PK_LIMIT, "No overrun after the first winner");
+		line += a.name + " " + a.arena.score + "/" + a.arena.deaths + " ";
+	}
+	expect(total_scores > 0 && total_scores == total_deaths, "Each defeat produced one point");
+	println(line);
+	expect(hero.arena.score != PK_LIMIT || client.pk_wins == all_wins + 1, "Winner rewarded");
+	send("PK|leave");
+	g_tracker.tick(client);
+	expect(!g_tracker.keep_facing, "Return to manual turning outside the arena");
+	expect(@hero.arena == null && hero.current_map == "wildlands_valley", "Home from match");
+}
+
 void main() {
 	init_catalog();
 	check_chat_editor();
@@ -483,13 +591,20 @@ void main() {
 	now = client.offline.elapsed.elapsed;
 	advance(250);
 	expect(@client.net == null && @ctx.net == null && client.expeditions && client.coins == 12 && ctx.maps.length() == 11, "Offline data and capabilities");
-	check_social();
-	check_conversation();
-	check_survival();
-	check_trails();
-	check_duels();
-	check_arenas();
-	check_requests();
+	if (ARGS.length() >= 2 && ARGS[1] == "--rounds") {
+		for (int difficulty = 0; difficulty < 3; difficulty++) {
+			for (uint i = 0; i < arena_ids.length(); i++) play_pk(i, difficulty);
+		}
+		println("Player wins across nine rounds " + client.pk_wins);
+	} else {
+		check_social();
+		check_conversation();
+		check_survival();
+		check_trails();
+		check_duels();
+		check_arenas();
+		check_requests();
+	}
 	client.disconnect_clean();
 	@ctx = null;
 	@hero = null;

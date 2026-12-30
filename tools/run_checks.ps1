@@ -85,6 +85,18 @@ function Stop-TestServer {
 Push-Location -LiteralPath $Root
 try {
     Write-Host "=== 1. Offline Unit Checks ==="
+    # A typo in a spoken shortcut would read the placeholder to the player.
+    $bindings = [regex]::Matches((Get-Content -Raw -LiteralPath 'client\includes\profile.nvgt'), 'KeyBind\("([a-z_]+)"') |
+        ForEach-Object { $_.Groups[1].Value }
+    $sources = @('client\client.nvgt', 'common\expeditions.nvgt') +
+        @(Get-ChildItem -LiteralPath 'client\includes' -Filter '*.nvgt' -File | Select-Object -ExpandProperty FullName)
+    foreach ($source in $sources) {
+        $hints = Get-Content -LiteralPath $source | Where-Object { $_.Contains('key_hint(') -or $source -eq 'common\expeditions.nvgt' }
+        foreach ($token in [regex]::Matches(($hints -join " "), '\{([a-z_]+)\}')) {
+            if ($bindings -cnotcontains $token.Groups[1].Value) { throw "Unknown key $token in $source" }
+        }
+    }
+    Write-Host "PASS spoken controls and remapping references"
     foreach ($chk in @("tools\common_check.nvgt", "tools\map_check.nvgt", "tools\auth_check.nvgt", "tools\asset_check.nvgt", "tools\client_profile_check.nvgt", "tools\offline_check.nvgt", "tools\expedition_check.nvgt")) {
         Write-Host "Running $chk..."
         & $Nvgt $chk

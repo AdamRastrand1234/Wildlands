@@ -39,6 +39,7 @@ class StwTracker {
 	string active_label = "";
 	string active_map_slug = "";
 	bool arrived_announced = false;
+	bool keep_facing = false, facing_obstructed = false;
 	TrackerTarget@ landmark;
 	TrailStop@[] trail;
 	uint leg = 0;
@@ -56,6 +57,8 @@ class StwTracker {
 		active_label = "";
 		active_map_slug = "";
 		arrived_announced = false;
+		keep_facing = false;
+		facing_obstructed = false;
 	}
 
 	TrackerTarget@[] collect(NetClient@ nc, int cat, double max_range = TRACKER_MAX_DIST) {
@@ -304,7 +307,7 @@ class StwTracker {
 
 	void face(NetClient@ nc) {
 		TrackerTarget@ rt = selected(nc);
-		if (@rt == null) { say("Select a landmark with M or a nearby player with T.", true); return; }
+		if (@rt == null) { say(nc.profile.key_hint("Select a landmark with {landmarks} or a nearby player with {target}."), true); return; }
 		if (get_2d_distance(nc.my_x, nc.my_y, rt.x, rt.y) < 0.1) {
 			say(rt.label + ". " + (abs(nc.my_z - rt.z) < 0.5 ? "Here." : (nc.my_z < rt.z ? "Above." : "Below.")), true);
 			return;
@@ -314,6 +317,46 @@ class StwTracker {
 		nc.send_input(0, nc.my_facing);
 		bool blocked = nc.map_loaded && nc.map.segment_occluded(nc.my_x, nc.my_y, nc.my_z + 1, rt.x, rt.y, rt.z + 1);
 		say(rt.label + ", " + compass_name(nc.my_facing) + ", " + distance_words(rt.dist) + (blocked ? ". Wall in the way." : "."), true);
+	}
+
+	// Optional steering for an audible offline rival. Use the same positions
+	// as the tracker. The player still controls movement, attacks and guard.
+	void toggle_facing(NetClient@ nc) {
+		if (@nc.offline == null || !is_pk_map(nc.current_map_slug)) return;
+		if (keep_facing) {
+			keep_facing = false;
+			say("Manual turning.", true);
+			return;
+		}
+		TrackerTarget@ rt = selected(nc);
+		if (@rt == null || rt.category != TRK_CAT_PLAYERS) {
+			TrackerTarget@[] players = collect(nc, TRK_CAT_PLAYERS);
+			if (players.length() == 0) { say("No rival within tracking range.", true); return; }
+			@rt = players[0];
+		}
+		if (rt.stable_id != active_id) set_target(nc, rt);
+		keep_facing = true;
+		facing_obstructed = false;
+		say("Turning towards " + rt.label + nc.profile.key_hint(". Turn manually or press Shift {face} again to stop."), true);
+		refresh_timer.force(50);
+	}
+
+	void steer_to_rival(NetClient@ nc, TrackerTarget@ rt) {
+		if (!keep_facing) return;
+		if (@nc.offline == null || !is_pk_map(nc.current_map_slug) || rt.category != TRK_CAT_PLAYERS) {
+			keep_facing = false;
+			return;
+		}
+		bool blocked = nc.map.segment_occluded(nc.my_x, nc.my_y, nc.my_z + 1, rt.x, rt.y, rt.z + 1);
+		if (blocked && !facing_obstructed) say("Wall in the way. Turning paused.", false);
+		facing_obstructed = blocked;
+		if (blocked || get_2d_distance(nc.my_x, nc.my_y, rt.x, rt.y) < 0.1) return;
+		int aim = round_deg(bearing_to(nc.my_x, nc.my_y, rt.x, rt.y));
+		// Bound each change to avoid a sudden headphone reversal as an
+		// opponent runs past or respawns at the opposite end of the map.
+		int turn = clampi(angle_diff_deg(nc.my_facing, aim), -12, 12);
+		nc.my_facing = wrap_deg(nc.my_facing + turn);
+		nc.smooth_facing = double(nc.my_facing);
 	}
 
 	void start_trail(NetClient@ nc, bool to_camp) {
@@ -341,8 +384,8 @@ class StwTracker {
 		landmark.label = pt.label;
 		active_label = pt.label;
 		bool climb = leg > 0 && pt.x == trail[leg - 1].x && pt.y == trail[leg - 1].y;
-		if (climb) say(returning ? "Stop. Hold Page Down to descend." : "Stop. Hold Page Up to climb.", true);
-		else say(describe_target(pt.label, double(nc.my_facing), nc.my_x, nc.my_y, nc.my_z, pt.x, pt.y, pt.z) + " Q to face.", true);
+		if (climb) say(nc.profile.key_hint(returning ? "Stop. Hold {climb_down} to descend." : "Stop. Hold {climb_up} to climb."), true);
+		else say(describe_target(pt.label, double(nc.my_facing), nc.my_x, nc.my_y, nc.my_z, pt.x, pt.y, pt.z) + nc.profile.key_hint(" {face} to face."), true);
 		ping_interval_ms = 0;
 		arrived_announced = false;
 	}
@@ -362,15 +405,16 @@ class StwTracker {
 		TrackerTarget@ rt = selected(nc);
 		if (@rt == null) {
 			g_audio.play_ui_cue("error.ogg", 0.6f);
-			say("No target selected. Use Equals and Minus to browse targets.", true);
+			say(nc.profile.key_hint("No target selected. Use {trk_next} and {trk_prev} to browse targets."), true);
 			return;
 		}
 		say(describe_target(rt.label, double(nc.my_facing), nc.my_x, nc.my_y, nc.my_z, rt.x, rt.y, rt.z), true);
 	}
 
 	void tick(NetClient@ nc) {
-		if (active_id.length() == 0 || !nc.snap_received) return;
+		if (active_id.length() == 0) return;
 		if (active_map_slug != nc.current_map_slug) { reset(); return; }
+		if (!nc.snap_received) return;
 		if (ping_interval_ms > 0 && refresh_timer.elapsed < 45) return;
 		refresh_timer.restart();
 		TrackerTarget@ rt = selected(nc);
@@ -382,11 +426,12 @@ class StwTracker {
 			return;
 		}
 		active_label = rt.label;
+		steer_to_rival(nc, rt);
 		if (trail.length() > 0 && rt.dist < 0.75 && !arrived_announced) {
 			g_audio.play_ui_cue("ui/track_arrived.ogg", 0.75f);
 			if (leg + 1 < trail.length()) { leg++; next_stop(nc); }
 			else {
-				say(returning ? "At the outpost. F7 to travel or trade." : "At the signal. Press E to activate.", true);
+				say(nc.profile.key_hint(returning ? "At the outpost. {expeditions} to travel or trade." : "At the signal. Press {interact} to activate."), true);
 				reset();
 			}
 			return;

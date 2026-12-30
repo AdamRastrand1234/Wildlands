@@ -55,13 +55,13 @@ const string[] task_names = {
 };
 const string[] task_hints = {
 	"Craft a fishing rod with two wood and two reeds. Find both by the valley stream.",
-	"Hold the rod by water. Press Space to cast. At the bite cue press Space again.",
+	"Hold the rod by water. Press {use_hand} to cast. At the bite cue press {use_hand} again.",
 	"Stand near the settlement hearth. Craft cooked fish, meat or stew.",
-	"Make a kit using C and place it with B. Campfires take four wood and two stone.",
-	"Leave the safe zone and hunt with F. Turn towards your target before striking.",
+	"Make a kit using {craft} and place it with {build}. Campfires take four wood and two stone.",
+	"Leave the safe zone and hunt with {attack}. Turn towards your target before striking.",
 	"Open the outpost market in a safe area and sell a spare resource.",
 	"Join a PK arena from the expedition menu. First to five wins.",
-	"Use E at each of the five signal stations. Their fields can be completed in any order."
+	"Use {interact} at each of the five signal stations in any order."
 };
 
 int count_signals(int flags) {

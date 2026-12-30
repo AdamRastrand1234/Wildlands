@@ -134,7 +134,7 @@ class ClientProfile {
 		keybinds.insert_last(KeyBind("step_right", "Sidestep Right", KEY_D));
 		keybinds.insert_last(KeyBind("turn_left", "Turn Left", KEY_LEFT));
 		keybinds.insert_last(KeyBind("turn_right", "Turn Right", KEY_RIGHT));
-		keybinds.insert_last(KeyBind("jump", "Jump (Shift+Space by default)", KEY_SPACE));
+		keybinds.insert_last(KeyBind("jump", "Jump", KEY_SPACE));
 		keybinds.insert_last(KeyBind("climb_up", "Climb Up Stairs", KEY_PAGEUP));
 		keybinds.insert_last(KeyBind("climb_down", "Climb Down Stairs", KEY_PAGEDOWN));
 		keybinds.insert_last(KeyBind("use_hand", "Use or Equip Active Hand Item", KEY_SPACE));
@@ -160,7 +160,7 @@ class ClientProfile {
 		keybinds.insert_last(KeyBind("journal", "Field Journal", KEY_J));
 		keybinds.insert_last(KeyBind("landmarks", "Map Landmarks and Directions", KEY_M));
 		keybinds.insert_last(KeyBind("target", "Track Nearest Player, Shift for Animal", KEY_T));
-		keybinds.insert_last(KeyBind("face", "Face Target", KEY_Q));
+		keybinds.insert_last(KeyBind("face", "Face Target, Shift for Offline Arena Turning", KEY_Q));
 		keybinds.insert_last(KeyBind("score", "Arena Score or Field Summary", KEY_TAB));
 		keybinds.insert_last(KeyBind("hand_left", "Left Hand or Arena Sword", KEY_1));
 		keybinds.insert_last(KeyBind("hand_right", "Right Hand or Arena Bow", KEY_2));
@@ -190,6 +190,29 @@ class ClientProfile {
 		return 0;
 	}
 
+	// Resolve trusted help text from the current assignments, including a
+	// shared use/jump key. Do not expand player names or chat messages.
+	string binding_name(const string&in action) const {
+		int code = get_bind_key(action);
+		if (code == 0) return "{" + action + "}";
+		string prefix = action == "jump" && code == get_bind_key("use_hand") ? "Shift " : "";
+		return prefix + key_code_name(code);
+	}
+
+	string key_hint(const string&in line) const {
+		string result;
+		int from = 0;
+		while (true) {
+			int open = line.find("{", from);
+			if (open < 0) break;
+			int close = line.find("}", open + 1);
+			if (close < 0) break;
+			result += line.substr(from, open - from) + binding_name(line.substr(open + 1, close - open - 1));
+			from = close + 1;
+		}
+		return result + line.substr(from);
+	}
+
 	void set_bind_key(const string&in action, int kc) {
 		for (uint i = 0; i < keybinds.length(); i++) {
 			if (keybinds[i].action == action) { keybinds[i].key = kc; return; }
@@ -198,7 +221,9 @@ class ClientProfile {
 
 	string bind_conflict_label(const string&in action, int kc) const {
 		for (uint i = 0; i < keybinds.length(); i++) {
-			if (keybinds[i].action != action && keybinds[i].key == kc) return keybinds[i].label;
+			string other = keybinds[i].action;
+			if ((action == "jump" && other == "use_hand") || (action == "use_hand" && other == "jump")) continue;
+			if (other != action && keybinds[i].key == kc) return keybinds[i].label;
 		}
 		return "";
 	}
