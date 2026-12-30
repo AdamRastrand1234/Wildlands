@@ -261,6 +261,7 @@ class NetClient {
 	bool motd_announced = false;
 
 	void reset_session_state() {
+		clear_message_history();
 		map_loaded = false;
 		expected_map_slug = "wildlands_valley";
 		expected_map_name = "";
@@ -338,7 +339,7 @@ class NetClient {
 		port = 0;
 		OfflineGame game;
 		string err;
-		if (!game.open(prof.app_dir(), err)) {
+		if (!game.open(prof.app_dir(), err, prof.offline_name)) {
 			disconnect_reason = "Cannot start offline game. " + err;
 			state = CONN_DISCONNECTED;
 			return false;
@@ -411,13 +412,22 @@ class NetClient {
 		return true;
 	}
 
-	void disconnect_clean() {
+	bool save_offline(bool announce = true) {
+		if (@offline == null) return false;
+		string err;
+		bool saved = offline.save(err);
+		if (!saved || announce) {
+			string msg = saved ? "Offline game saved." : "Could not save your offline game. " + err;
+			add_buffer(BUF_SYSTEM, msg);
+			g_audio.play_ui_cue(saved ? "ui/confirm.ogg" : "ui/error.ogg", 0.7f);
+			say(msg, true);
+		}
+		return saved;
+	}
+
+	void disconnect_clean(bool already_saved = false) {
 		if (@offline != null) {
-			string err;
-			if (!offline.save(err)) {
-				disconnect_reason = "Could not save your offline game. " + err;
-				say(disconnect_reason, true);
-			}
+			if (!already_saved && !save_offline(false)) disconnect_reason = "Could not save your offline game.";
 			@offline = null;
 		}
 		if (@net != null) {
@@ -644,7 +654,9 @@ class NetClient {
 			double sz = safe_double(field(p, 5, "0"), -500.0, 500.0, my_z);
 			float vol = float(safe_double(field(p, 6, "1.0"), 0.0, 1.5, 1.0));
 			bool occ = field(p, 7, "1") == "1";
-			if (rel.length() > 0) g_audio.play_world_sfx(layer, rel, sx, sy, sz, clampf(vol, 0.0f, 1.0f), occ);
+			if (rel == "") return;
+			if (layer == "self") g_audio.play_ui_cue(rel, vol);
+			else g_audio.play_world_sfx(layer, rel, sx, sy, sz, clampf(vol, 0.0f, 1.0f), occ);
 			return;
 		}
 
@@ -1413,6 +1425,14 @@ class NetClient {
 		if (beacon_timer.elapsed >= 5000) {
 			beacon_timer.restart();
 			if (@profile == null || profile.beacons_enabled) {
+				if (map_loaded) {
+					for (uint i = 0; i < map.emitters.length(); i++) {
+						MapEmitter@ em = map.emitters[i];
+						if (!pulsed_emitter(em)) continue;
+						float gain = emitter_gain(em, my_x, my_y, my_z);
+						if (gain > 0) g_audio.play_world_sfx("world", em.sound_file, em.x, em.y, em.z, gain, true);
+					}
+				}
 				for (uint i = 0; i < objs.length(); i++) {
 					if (objs[i].type == "beacon") {
 						double d = get_3d_distance(my_x, my_y, my_z, objs[i].x, objs[i].y, objs[i].z);

@@ -99,7 +99,7 @@ try {
     Build-GameBinary client
     Copy-Item -LiteralPath "client\client.exe" -Destination "Wildlands.exe" -Force
     Write-Host "Running standalone Wildlands.exe before starting any server..."
-    Invoke-ClientSmoke -Path (Join-Path $Root "Wildlands.exe") -Options @("--headless", "--offline")
+    Invoke-ClientSmoke -Path (Join-Path $Root "Wildlands.exe") -Options @("--headless", "--offline", "--verify-pack")
     if (!(Test-Path -LiteralPath "$TmpCliSmoke\offline\accounts.dat")) { throw "No offline save was created" }
 
     Write-Host "`n=== 3. Dedicated Server and Multi-Client Checks ==="
@@ -134,7 +134,7 @@ try {
     Invoke-ClientSmoke -Path $cliExe -Options @("--headless", "--host", "127.0.0.1", "--port", "$TestPort")
 
     Write-Host "Running compiled client.exe offline audio test..."
-    Invoke-ClientSmoke -Path $cliExe -Options @("--offline")
+    Invoke-ClientSmoke -Path $cliExe -Options @("--offline", "--verify-pack")
     Stop-TestServer
 
     Write-Host "`n=== 5. Client E2E + 18s Form Keepalive Regression Check (Production Mode Server) ==="

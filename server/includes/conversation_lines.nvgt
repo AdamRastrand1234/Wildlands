@@ -46,7 +46,7 @@ string resource_tip(ServerCtx@ ctx, PlayerSession@ human, const string&in topic,
 	return thing + ", " + talk_direction(human, tx, ty, sv) + height + ", " + round_coord(tx) + ", " + round_coord(ty) + "." + tip;
 }
 
-string conversation_answer(ServerCtx@ ctx, PlayerSession@ human, PlayerSession@ bot, const string&in topic, bool more, bool sv, uint64 now) {
+string conversation_answer(ServerCtx@ ctx, PlayerSession@ human, PlayerSession@ bot, const string&in topic, bool more, bool sv, uint64 now, uint turn) {
 	SurvivorMind@ b = bot.survivor;
 	MapInstance@ mi = ctx.player_map(human);
 	MapInstance@ home = ctx.player_map(bot);
@@ -150,5 +150,8 @@ string conversation_answer(ServerCtx@ ctx, PlayerSession@ human, PlayerSession@ 
 	if (topic == "tracker") return sv ? "Ctrl och likamed byter kategori. Bläddra med minus eller likamed. Backsteg startar spårningen. Q vänder dig dit." : "Ctrl equals changes category. Browse with minus and equals. Backspace tracks. Q turns to face it.";
 	if (topic == "help") return more ? (sv ? "J visar uppdragen. Börja med fiskespöet. Fråga var du hittar vass." : "J opens the journal. Start with a rod. Ask where to find reeds.") :
 		(sv ? "X läser platsen, H din hälsa. E samlar, I öppnar väskan. Fråga mig om fiske, resor eller PK." : "X for location, H for health. E gathers, I opens your pack. Ask me about fishing, travel or PK.");
-	return small_talk(topic, voice, b.chats, more, sv, zone);
+	if (topic == "keys") return more ? (sv ? "Prova M för platser, O för avstånd, Q för att vända dig mot målet och V för ekolodet." : "M lists landmarks, O reads the distance, Q faces your target and V is sonar.") :
+		(sv ? "Tryck F11 i spelet. Där finns hjälp för varje del och en lista över dina egna tangenter." : "F11 has guides for each activity and a list of your own key bindings.");
+	if (topic == "save") return sv ? "Spelet autosparar lokalt. Tryck Ctrl och S om du vill spara direkt." : "Offline games autosave locally. Ctrl S saves right away.";
+	return small_talk(topic, uint(b.personality), turn, more, sv, zone);
 }

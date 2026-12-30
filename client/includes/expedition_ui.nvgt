@@ -171,7 +171,10 @@ void run_market_menu(NetClient@ nc, bool sell) {
 		if (m.item_count == 0) { say("No matching goods to sell.", true); return; }
 		if (pos < 0 || pos >= m.item_count) pos = 0;
 		m.add_item("Back", "__back");
-		if (pos > 0) m.set_focused_item(pos, false);
+		if (pos > 0) {
+			m.focus_first_item = false;
+			m.set_focused_item(pos, false);
+		}
 		string choice = choose_field_item(m, nc);
 		if (choice == "") return;
 		pos = m.focused_item;
@@ -194,7 +197,7 @@ void run_bot_options(ClientProfile@ prof, NetClient@ nc) {
 	string[] frequencies = {"Private replies only", "Reply when addressed", "Camp conversations", "Busy OOC"};
 	string[] languages = {"Automatic, Swedish or English", "English", "Svenska"};
 	string[] levels = {"Relaxed", "Standard", "Expert"};
-	int pos = 0;
+	int pos = -1;
 	while (true) {
 		menu m;
 		init_std_menu(m, "Offline players. Enter cycles each setting.");
@@ -202,7 +205,11 @@ void run_bot_options(ClientProfile@ prof, NetClient@ nc) {
 		m.add_item("Bot language, " + languages[uint(prof.bot_language)], "language");
 		m.add_item("Combat difficulty, " + levels[uint(prof.bot_skill)], "skill");
 		m.add_item("Back", "__back");
-		if (pos > 0) m.set_focused_item(pos, false);
+		if (pos >= 0) {
+			m.automatic_intro = false;
+			m.set_focused_item(pos, false);
+			say(m.get_item_text(pos), true);
+		}
 		string action = choose_field_item(m, nc, false);
 		if (action == "") return;
 		pos = m.focused_item;
@@ -304,9 +311,13 @@ void run_field_help(NetClient@ nc, ClientProfile@ prof) {
 	m.add_item("Hands and equipment. I for inventory. Assign with Left or Right Arrow. 1 or 2 selects or stows. Space uses an item. C crafts, B builds. R repairs, L locks. Control Delete demolishes.", "pack");
 	m.add_item("Fishing. Make or buy a rod. Stand by water. Hold the rod, press Space to cast, keep still. Press Space again within three seconds of the bite.", "fish");
 	m.add_item("Fighting. Hold F to attack and G to guard. In an arena, 1 sword, 2 bow, 3 spear. Tab for score. F7 to leave.", "fight");
-	m.add_item("People. F1 lists players, P nearby, F5 player actions and whispers. Y opens OOC, Shift Y reviews it. Slash opens general chat. Use slash help inside chat.", "people");
+	m.add_item("People. F1 lists players, P nearby, F5 player actions and whispers. Y opens OOC, Shift Y reviews it. Slash opens general chat. Control Y starts a slash command. Type help after the slash.", "people");
 	m.add_item("Speech. Comma and period switch channels, brackets read messages. Control M mutes the selected channel. Control C copies a message. F12 copies last speech. Control R repeats.", "speech");
 	m.add_item("Session. F2 uptime, F3 ping, F4 announcements, F8 builder, F9 staff. F10 or Escape for pause and settings.", "session");
+	if (@nc.offline != null) {
+		m.add_item("Offline. Control S saves. F10 pauses the game. Your character also saves every ten seconds and when leaving a session.", "save");
+		m.add_item("Bot chat. Press Y and say Mira, follow me. Ask about supplies, type quiz for three questions or switch to Swedish by saying hej. Adjust bot chat in Settings.", "bots");
+	}
 	m.add_item("My current keyboard assignments", "keys");
 	m.add_item("Back", "__back");
 	string id = choose_field_item(m, nc);

@@ -222,6 +222,20 @@ class ChatLine {
 	}
 }
 
+void submit_chat_line(NetClient@ nc, const string&in input, bool ooc) {
+	string msg = input.trim_whitespace();
+	// A pasted /pm, /r or /team belongs in the command editor even when
+	// typed on the OOC screen. Never echo it or recall it on the public line.
+	bool public_line = ooc && !msg.starts_with("/");
+	string[]@ history = public_line ? nc.ooc_history : nc.chat_history;
+	if (msg != "" && (history.length() == 0 || history[history.length() - 1] != msg)) {
+		history.insert_last(msg);
+		if (history.length() > 24) history.remove_at(0);
+	}
+	if (public_line) send_ooc_line(nc, msg);
+	else chat_dispatch_line(nc, msg);
+}
+
 void run_modal_chat_input(NetClient@ nc, const string&in prefill = "", bool ooc = false) {
 	if (ooc && !nc.expeditions) { say("This server does not have an OOC channel.", true); return; }
 	g_audio.play_ui_cue("ui/chat_open.ogg", 0.75f);
@@ -238,7 +252,7 @@ void run_modal_chat_input(NetClient@ nc, const string&in prefill = "", bool ooc 
 		wait(5);
 		nc.pump();
 		if (nc.state != CONN_READY) return;
-		bool ctrl = key_down(KEY_LCTRL) || key_down(KEY_RCTRL);
+		bool ctrl = (key_down(KEY_LCTRL) || key_down(KEY_RCTRL)) && !key_down(KEY_RALT);
 		string typed = get_characters();
 		if (key_pressed(KEY_ESCAPE)) {
 			g_audio.play_ui_cue("ui/chat_close.ogg", 0.75f);
@@ -246,14 +260,7 @@ void run_modal_chat_input(NetClient@ nc, const string&in prefill = "", bool ooc 
 			return;
 		}
 		if (key_pressed(KEY_RETURN)) {
-			string msg = line.value.trim_whitespace();
-			if (msg != "" && (history.length() == 0 || history[history.length() - 1] != msg)) {
-				history.insert_last(msg);
-				if (history.length() > 24) history.remove_at(0);
-			}
-			// Dedicated OOC input never interprets commands or recalls private messages.
-			if (ooc) send_ooc_line(nc, msg);
-			else chat_dispatch_line(nc, msg);
+			submit_chat_line(nc, line.value, ooc);
 			return;
 		}
 		if (ctrl && key_pressed(KEY_V)) {

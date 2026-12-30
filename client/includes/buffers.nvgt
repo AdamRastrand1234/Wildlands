@@ -99,6 +99,16 @@ uint buffer_at = BUF_ALL;       // which channel is focused
 buffer_line@[] all_lines;       // BUF_ALL's view, in arrival order
 uint all_pos = 0;
 
+void clear_message_history() {
+	buffer_at = BUF_ALL;
+	all_lines.resize(0);
+	all_pos = 0;
+	for (uint i = 0; i < buffers.length(); i++) {
+		buffers[i].lines.resize(0);
+		buffers[i].pos = 0;
+	}
+}
+
 // PUT A LINE IN A CHANNEL. Says nothing, on purpose: the CALLER decides whether
 // this is worth interrupting for, because only the caller knows whether the
 // player is standing in a lobby or mid-swing. The usual shape at a call site is

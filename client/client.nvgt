@@ -10,6 +10,7 @@ bool g_cli_headless = false;
 bool g_cli_test_mode = false;
 bool g_cli_autoconnect = false;
 bool g_cli_smoke_test = false;
+bool g_cli_verify_pack = false;
 bool g_cli_offline = false;
 string g_cli_host = "";
 uint16 g_cli_port = DEFAULT_PORT;
@@ -25,6 +26,7 @@ void parse_client_cli() {
 		if (a == "--test-mode") { g_cli_test_mode = true; continue; }
 		if (a == "--connect-now") { g_cli_autoconnect = true; continue; }
 		if (a == "--smoke-test") { g_cli_smoke_test = true; continue; }
+		if (a == "--verify-pack") { g_cli_verify_pack = true; continue; }
 		if (a == "--offline") { g_cli_offline = true; continue; }
 		if (a == "--profile-dir" && i + 1 < tok.length()) {
 			g_profile.dir_override = tok[++i];
@@ -164,6 +166,11 @@ void speak_context_help() {
 void run_world_session() {
 	g_audio.set_menu_music(false);
 	g_tracker.reset();
+	if (@g_net.offline != null && g_net.offline.first_visit) {
+		string tip = "Welcome to Wildlands. Y opens bot chat. F7 for travel, trade and PK. F11 for keyboard help.";
+		add_buffer(BUF_SYSTEM, tip);
+		say(tip, false);
+	}
 	timer ping_hud_timer;
 	timer local_step_timer;
 	timer smooth_turn_timer;
@@ -213,7 +220,7 @@ void run_world_session() {
 				last_sent_mask = 0;
 				string p_act = run_pause_menu(g_net, g_profile);
 				if (p_act != "resume") {
-					g_net.disconnect_clean();
+					g_net.disconnect_clean(p_act == "saved" || p_act == "discard");
 					break;
 				}
 			}
@@ -276,6 +283,17 @@ void run_world_session() {
 		if (g_profile.key_pressed_bind("buf_down")) {
 			if (shift) buffer_last_line();
 			else buffer_next_line();
+		}
+		if (ctrl && !g_net.map_builder_active && @g_net.offline != null && key_pressed(KEY_S)) {
+			g_net.send_input(0, g_net.my_facing);
+			last_sent_mask = 0;
+			g_net.save_offline();
+			continue;
+		}
+		if (ctrl && !g_net.map_builder_active && g_profile.key_pressed_bind("ooc")) {
+			g_net.send_input(0, g_net.my_facing);
+			run_modal_chat_input(g_net, "/");
+			continue;
 		}
 		if (ctrl && key_pressed(KEY_M)) { buffer_toggle_mute(); continue; }
 		if (ctrl && key_pressed(KEY_C)) { buffer_copy_focused(); continue; }
@@ -422,7 +440,7 @@ void run_world_session() {
 
 		// Movement & Continuous Stair Climb bitmask sent at tick cadence (~33ms) or immediately on change
 		uint mask = 0;
-		if (!g_net.map_builder_active) {
+		if (!g_net.map_builder_active && !ctrl && !alt) {
 			if (g_profile.key_down_bind("move_fwd") || key_down(KEY_UP)) mask |= IN_FWD;
 			if (g_profile.key_down_bind("move_back") || key_down(KEY_DOWN)) mask |= IN_BACK;
 			if (g_profile.key_down_bind("step_left")) mask |= IN_LEFT;
@@ -469,6 +487,24 @@ int run_client_smoke_test() {
 	mm.add_item("Test Item", "test");
 	if (mm.item_count != 1) return 1;
 	if (!file_exists(sfx_path("ui/menu_move.ogg"))) return 2;
+	if (g_cli_verify_pack) {
+		if (!g_library.enabled || !g_library.menus || @mm.pack_file == null || g_library.names.length() != 7985) return 8;
+		// Validate actual streams from the beginning and end of the sorted library
+		// and the same mixed set of UI, movement and world cues as gameplay.
+		string[] clips = {g_library.names[0], g_library.names[g_library.names.length() - 1]};
+		string[] cues = {"ui/menu_move.ogg", "steps/grass_1.ogg", "survival/campfire_loop.ogg", "world/bite.ogg", "music/library_1.ogg"};
+		for (uint i = 0; i < cues.length(); i++) {
+			pack_file@ bank;
+			string name = resolve_cue(cues[i], bank);
+			if (name == "" || @bank == null) return 9;
+			clips.insert_last(name);
+		}
+		for (uint i = 0; i < clips.length(); i++) {
+			sound sample;
+			if (!sample.stream(clips[i], g_library.source_for(clips[i]))) return 10;
+			sample.close();
+		}
+	}
 
 	if (g_cli_offline || g_cli_host.length() > 0) {
 		if (g_cli_offline) {
@@ -489,6 +525,11 @@ int run_client_smoke_test() {
 		timer pt;
 		while (pt.elapsed < 350) { wait(5); g_net.pump(); }
 		if (g_net.ping_rtt_ms < 0) return 6;
+		if (g_cli_offline && g_cli_verify_pack) {
+			if (@g_net.net != null || !g_net.expeditions || g_net.who_list.length() != 18 || g_net.offline.ctx.maps.length() != 11) return 11;
+			if (!g_cli_headless && (@g_audio.active_map == null || g_audio.emitter_slots.length() == 0)) return 12;
+			if (!g_net.save_offline(false)) return 13;
+		}
 		g_net.disconnect_clean();
 	}
 	g_audio.stop_world_audio();
@@ -537,11 +578,13 @@ void main() {
 			mm.intro_interrupt = false;
 			g_preserve_main_speech = false;
 		}
-		mm.add_item("Play Offline", "offline");
+		mm.add_item(g_profile.offline_name == "Player" ? "Play Offline" : "Play Offline as " + g_profile.offline_name, "offline");
 		mm.add_item("Connect", "connect");
+		mm.add_item("Offline characters and new world", "characters");
 		mm.add_item("Settings and Audio Mixer", "settings");
 		mm.add_item("Interactive Audio Tutorial", "tutorial");
 		mm.add_item("Learn Game Sounds", "sounds");
+		mm.add_item("Svensk snabbstart", "swedish");
 		mm.add_item("Credits", "credits");
 		mm.add_item("Exit Game", "exit");
 
@@ -573,12 +616,22 @@ void main() {
 		string target_host = selected_connect_host;
 		uint16 target_port = g_cli_port;
 		if (sel == "connect") sel = choose_connection(target_host, target_port);
+		string previous_name = g_profile.offline_name;
+		if (sel == "characters") {
+			string chosen = choose_offline_character(g_profile);
+			if (chosen == "") continue;
+			g_profile.offline_name = chosen;
+			sel = "offline";
+		}
 		if (sel == "offline") {
 			say("Loading offline world.", true);
 			if (g_net.start_offline(g_profile)) {
+				if (previous_name != g_profile.offline_name && !g_profile.save_settings())
+					say("Character loaded. Select the character again next time because settings could not be saved.", true);
 				run_world_session();
 				if (g_net.disconnect_reason.length() > 0) g_preserve_main_speech = true;
 			} else {
+				g_profile.offline_name = previous_name;
 				g_audio.play_ui_cue("error.ogg", 0.9f);
 				say(g_net.disconnect_reason, true);
 				g_preserve_main_speech = true;
@@ -596,6 +649,8 @@ void main() {
 			g_audio.set_menu_music(true);
 		} else if (sel == "sounds") {
 			run_learn_sounds_menu(null);
+		} else if (sel == "swedish") {
+			run_doc_reader(null, "Svensk snabbstart", "START-SV.md", "Läs docs/START-SV.md i spelmappen.");
 		} else if (sel == "credits") {
 			run_credits_menu(null);
 		}

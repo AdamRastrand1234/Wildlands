@@ -3,19 +3,44 @@
 #include "instance.nvgt"
 #include "../../server/includes/runtime.nvgt"
 
+// Player retains the original directory. Other worlds are independent
+// siblings. Only validated display names can contribute to a directory.
+string offline_dir(const string&in profile_dir, const string&in name) {
+	if (!name_is_valid(name) || is_survivor_name(name)) return "";
+	return profile_dir + (names_match(name, "Player") ? "/offline" : "/offline-" + name);
+}
+
+string[] offline_characters(const string&in profile_dir) {
+	string[] names = {"Player"};
+	string[]@ folders = find_directories(profile_dir + "/offline-*");
+	folders.sort_ascending();
+	for (uint i = 0; i < folders.length(); i++) {
+		if (!folders[i].starts_with("offline-")) continue;
+		string name = folders[i].substr(8);
+		if (offline_dir(profile_dir, name) == "" || names_match(name, "Player")) continue;
+		if (file_exists(profile_dir + "/" + folders[i] + "/accounts.dat")) names.insert_last(name);
+	}
+	return names;
+}
+
 class OfflineGame {
 	ServerCtx ctx;
 	PlayerSession player;
 	instance@ save_lock;
 	timer elapsed;
 	uint64 next_tick = 0;
+	bool first_visit = false;
 
-	bool open(const string&in profile_dir, string&out err) {
+	bool open(const string&in profile_dir, string&out err, const string&in name = "Player") {
 		ctx.offline = true;
 		ctx.headless = true;
 		ctx.server_name = "Offline World";
 		ctx.motd = "Wildlands. Y opens out of character chat. F5 for survivors and F7 for travel, trade and PK. J reads the field journal.";
-		ctx.data_dir = profile_dir + "/offline";
+		ctx.data_dir = offline_dir(profile_dir, name);
+		if (ctx.data_dir == "") {
+			err = "Invalid name or a survivor already uses that name.";
+			return false;
+		}
 		@save_lock = instance(GAME_APP + ctx.data_dir);
 		if (save_lock.is_already_running) {
 			err = "This offline world is already open in another game.";
@@ -37,12 +62,17 @@ class OfflineGame {
 
 		// This identity belongs only to the local profile. No online credentials
 		// are read or issued to the client, even when switching modes.
-		AccountRecord@ acc = ctx.accounts.find("Player");
+		AccountRecord@ acc = ctx.accounts.find(name);
 		if (@acc == null) {
+			if (ctx.accounts.accounts.length() > 0) {
+				err = "This save belongs to a different character.";
+				return false;
+			}
+			first_visit = true;
 			MapInstance@ mi = ctx.default_map();
 			MapSpawn@ sp = mi.map.spawns[0];
 			string unused;
-			if (!ctx.accounts.register_account("Player", generate_session_token(), sp.x, sp.y, sp.z,
+			if (!ctx.accounts.register_account(name, generate_session_token(), sp.x, sp.y, sp.z,
 				acc, err, unused, mi.slug, "offline")) return false;
 			acc.token_hash = "";
 		}
@@ -80,6 +110,7 @@ class OfflineGame {
 		if (!ctx.accounts.save(err)) return false;
 		if (ctx.objects_dirty && !world_save_objects(ctx, err)) return false;
 		if (ctx.report_store.dirty && !ctx.report_store.save(err)) return false;
+		ctx.autosave_failed = false;
 		return true;
 	}
 }

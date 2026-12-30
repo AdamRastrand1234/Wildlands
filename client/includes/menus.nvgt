@@ -457,6 +457,7 @@ void run_audio_mixer_form(ClientProfile@ prof, NetClient@ nc) {
 
 void run_settings_menu(ClientProfile@ prof, NetClient@ nc) {
 	if (@prof == null) return;
+	int position = -1;
 	while (true) {
 		menu m;
 		init_std_menu(m, "Settings Menu. %0 items.");
@@ -474,11 +475,17 @@ void run_settings_menu(ClientProfile@ prof, NetClient@ nc) {
 		m.add_item("Key Remapping", "keybinds");
 		m.add_item("Saved Server Credentials Wallet", "wallet");
 		m.add_item("Back", "__back");
+		if (position >= 0 && position < m.item_count) {
+			m.automatic_intro = false;
+			m.set_focused_item(position, false);
+			say(m.get_item_text(position), false);
+		}
 
 		while (m.monitor()) { wait(5); pump_menu_net(nc); }
 		string sel = m.selected_item_id;
 		if (sel.length() == 0 || sel == "__back") return;
 
+		position = m.selected_item;
 		if (sel == "bots") {
 			run_bot_options(prof, nc);
 		} else if (sel == "mixer") {
@@ -506,10 +513,7 @@ void run_settings_menu(ClientProfile@ prof, NetClient@ nc) {
 			}
 			say(prof.use_sound_pack ? "Sound pack enabled." : "Built-in sounds enabled.", true);
 		} else if (sel == "library") {
-			bool was_playing = g_audio.menu_bgm_target;
-			g_audio.set_menu_music(false);
 			run_sound_browser(nc);
-			if (was_playing) g_audio.set_menu_music(true);
 		} else if (sel == "sr_toggle") {
 			prof.use_sr = !prof.use_sr;
 			prof.save_settings();
@@ -635,6 +639,13 @@ void run_credits_menu(NetClient@ nc = null) {
 // Limit menu construction to one page even for libraries with thousands of sounds.
 void run_sound_browser(NetClient@ nc) {
 	if (@g_library.bank == null) return;
+	bool was_playing = g_audio.menu_bgm_target;
+	g_audio.set_menu_music(false);
+	browse_recordings(nc);
+	if (was_playing) g_audio.set_menu_music(true);
+}
+
+void browse_recordings(NetClient@ nc) {
 	string query;
 	string[] matches = g_library.names;
 	uint first = 0;
@@ -760,6 +771,43 @@ void run_learn_sounds_menu(NetClient@ nc) {
 	}
 }
 
+string choose_offline_character(ClientProfile@ prof) {
+	string[] names = offline_characters(prof.app_dir());
+	menu m;
+	init_std_menu(m, "Offline characters. Each character has a separate world. Enter to play.");
+	m.add_item("Create a character and start a new world", "new");
+	for (uint i = 0; i < names.length(); i++)
+		m.add_item(names[i] + (names_match(names[i], prof.offline_name) ? ", current" : ""), "" + i);
+	m.add_item("Back", "__back");
+	while (m.monitor()) { wait(5); g_audio.tick_menu_audio(); }
+	string id = m.selected_item_id;
+	if (id == "" || id == "__back") return "";
+	if (id != "new") {
+		int picked = safe_int(id, 0, int(names.length()) - 1, -1);
+		return picked < 0 ? "" : names[uint(picked)];
+	}
+	string prompt = "Name, 3 to 20 letters A to Z, numbers, underscore or hyphen.";
+	string name;
+	while (true) {
+		string entered;
+		if (!show_text_prompt("Create offline character", prompt, name, entered, MAX_NAME_LEN)) return "";
+		name = entered.trim_whitespace();
+		if (!name_is_valid(name)) {
+			prompt = "Use 3 to 20 characters. Letters A to Z, numbers, underscore or hyphen.";
+			continue;
+		}
+		if (is_survivor_name(name)) {
+			prompt = "A bot uses that name. Try another name.";
+			continue;
+		}
+		bool taken = false;
+		for (uint i = 0; i < names.length(); i++) if (names_match(name, names[i])) taken = true;
+		if (!taken && !directory_exists(offline_dir(prof.app_dir(), name))) return name;
+		prompt = "A world already uses that name. Choose another or press Escape.";
+	}
+	return "";
+}
+
 string run_pause_menu(NetClient@ nc, ClientProfile@ prof) {
 	menu m;
 	init_std_menu(m, "Pause Menu. %0 items.");
@@ -779,10 +827,11 @@ string run_pause_menu(NetClient@ nc, ClientProfile@ prof) {
 	if (nc.my_rank >= RANK_MOD) m.add_item("Staff Panel (F9)", "staff");
 	m.add_item("Settings and 7-Layer Mixer", "settings");
 	m.add_item("Interactive Audio Tutorial", "tutorial");
-	m.add_item("Guides (Builder and Staff Reference)", "guides");
+	m.add_item("Guides, controls, Svensk snabbstart, builder and staff", "guides");
 	m.add_item("News and Changelog", "news");
 	m.add_item("Learn Game Sounds", "sounds");
 	if (@nc.offline != null) {
+		m.add_item("Save now and keep playing (Control S)", "save");
 		m.add_item("Save and Return to Main Menu", "disconnect");
 	} else {
 		m.add_item("Sign Out and Forget Saved Login", "signout");
@@ -796,20 +845,39 @@ string run_pause_menu(NetClient@ nc, ClientProfile@ prof) {
 	if (@nc.offline != null) nc.offline.elapsed.resume();
 	if (nc.state != CONN_READY) return "disconnect";
 	if (sel.length() == 0 || sel == "resume") return "resume";
+	if (sel == "save") { nc.save_offline(); return "resume"; }
+	if (@nc.offline != null && sel == "disconnect") {
+		if (nc.save_offline(false)) return "saved";
+		menu confirm;
+		init_std_menu(confirm, "Save failed. Keep playing and retry with Control S?");
+		confirm.add_item("Return to game", "resume");
+		confirm.add_item("Quit and discard unsaved progress", "discard");
+		nc.offline.elapsed.pause();
+		string decision = choose_field_item(confirm, nc);
+		nc.offline.elapsed.resume();
+		return decision == "discard" ? "discard" : "resume";
+	}
 	if (sel == "exp") { run_expeditions(nc, prof); return "resume"; }
 	if (sel == "map") { run_landmarks(nc); return "resume"; }
 	if (sel == "journal") { run_journal_menu(nc); return "resume"; }
 	if (sel == "ooc") { run_modal_chat_input(nc, "", true); return "resume"; }
-	if (sel == "help") { run_field_help(nc, prof); return "resume"; }
 	if (sel == "inv") { run_inventory_menu(nc); return "resume"; }
 	if (sel == "craft") { run_crafting_menu(nc); return "resume"; }
 	if (sel == "build") { run_survival_build_menu(nc); return "resume"; }
 	if (sel == "mapbuild") { run_map_builder_hub(nc); return "resume"; }
 	if (sel == "social") { run_social_menu(nc, prof); return "resume"; }
 	if (sel == "staff") { run_staff_panel(nc); return "resume"; }
-	if (sel == "settings") { run_settings_menu(prof, nc); return "resume"; }
-	if (sel == "tutorial") { run_interactive_tutorial(prof); g_audio.set_map(nc.map); return "resume"; }
+	if (sel == "settings" || sel == "tutorial" || sel == "sounds" || sel == "help") {
+		if (@nc.offline != null) nc.offline.elapsed.pause();
+		if (sel == "settings") run_settings_menu(prof, nc);
+		if (sel == "tutorial") { run_interactive_tutorial(prof); g_audio.set_map(nc.map); }
+		if (sel == "sounds") run_learn_sounds_menu(nc);
+		if (sel == "help") run_field_help(nc, prof);
+		if (@nc.offline != null) nc.offline.elapsed.resume();
+		return "resume";
+	}
 	if (sel == "guides") {
+		if (@nc.offline != null) nc.offline.elapsed.pause();
 		menu gm;
 		init_std_menu(gm, "Documentation Guides. Choose a guide.");
 		gm.add_item("Player Controls Reference", "CONTROLS.md");
@@ -821,10 +889,10 @@ string run_pause_menu(NetClient@ nc, ClientProfile@ prof) {
 		if (gm.selected_item_id.length() > 0 && gm.selected_item_id != "__back") {
 			run_doc_reader(nc, gm.selected_item_id, gm.selected_item_id, "See docs/" + gm.selected_item_id + " in the game folder.");
 		}
+		if (@nc.offline != null) nc.offline.elapsed.resume();
 		return "resume";
 	}
 	if (sel == "news") { run_news_menu(nc); return "resume"; }
-	if (sel == "sounds") { run_learn_sounds_menu(nc); return "resume"; }
 	if (sel == "signout") {
 		if (@prof != null) prof.remove_wallet_slot(nc.host, nc.port);
 		nc.send_control("LOGOUT");

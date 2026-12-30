@@ -1,0 +1,48 @@
+// Only catalogue entries can become preferences. Each whisper has its own
+// memory, separate from the public conversation.
+const string[] drink_names_en = {"coffee", "tea", "hot chocolate"};
+const string[] drink_names_sv = {"kaffe", "te", "varm choklad"};
+const string[] genres_en = {"jazz", "metal", "rock", "pop", "hip hop", "blues", "classical music"};
+const string[] genres_sv = {"jazz", "metal", "rock", "pop", "hiphop", "blues", "klassisk musik"};
+
+string interest_reply(TalkMemory@ memory, const string&in words, const string&in topic, bool sv) {
+	if (topic == "recall") {
+		string reply;
+		if (memory.drink >= 0)
+			reply = (sv ? "Du gillar " + drink_names_sv[uint(memory.drink)] : "You like " + drink_names_en[uint(memory.drink)]) + ". ";
+		if (memory.genre >= 0)
+			reply += (sv ? "Du lyssnar på " + genres_sv[uint(memory.genre)] : "You listen to " + genres_en[uint(memory.genre)]) + ".";
+		if (reply != "") return reply.trim_whitespace();
+		return sv ? "Inget än i den här chatten. Vad dricker du helst till fikat?" : "Nothing yet in this chat. What's your favourite drink?";
+	}
+	if (mentions(words, {"inte", "not", "never", "hate", "don t", "aldrig", "hatar", "ogillar"})) return "";
+	bool preference = mentions(words, {"like", "love", "prefer", "drink", "listen to", "gillar", "tycker om", "alskar", "foredrar", "dricker", "helst", "lyssnar pa"});
+	if (preference || (memory.subject == "recall" || memory.subject == "coffee")) {
+		for (uint i = 0; i < drink_names_sv.length(); i++) {
+			if (!mentions(words, {drink_names_sv[i], drink_names_en[i]})) continue;
+			bool same = memory.drink == int(i);
+			memory.drink = int(i);
+			if (same) return sv ? "Den kom jag faktiskt ihåg! Vad blir det till?" : "I remembered that one! Anything to go with it?";
+			if (i == 0) return sv ? "Kaffe alltså. Svart eller med mjölk?" : "Coffee it is. Black or with milk?";
+			if (i == 1) return sv ? "Te till dig då. Jag har ett med citron som passar bra efter en kall tur." : "Tea for you, then. I've got a lemon blend for after a cold hike.";
+			return sv ? "Varm choklad! Perfekt efter en tur över passet." : "Hot chocolate! Just the thing after a trip over the pass.";
+		}
+	}
+	if (preference || memory.subject == "music" || memory.subject == "recall") {
+		for (uint i = 0; i < genres_sv.length(); i++) {
+			if (!mentions(words, {genres_sv[i], genres_en[i]}) && !(i == 1 && mentions(words, {"hardrock"}))) continue;
+			memory.genre = int(i);
+			string[] replies = {
+				sv ? "Jazz ja! Gillar du små pianotrior eller hellre storband?" : "Jazz! Do you go for a small piano trio or a big band?",
+				sv ? "Metal och snabba dubbelkaggar. Det blir bra tempo i arenan då." : "Metal with double kick drums would get the arena moving.",
+				sv ? "Rock blir bäst live tycker jag. Har du varit på någon spelning nyligen?" : "I like rock best live. Been to a gig lately?",
+				sv ? "Med pop brukar jag höra refrängen i huvudet dagen efter." : "With pop I'll still have the chorus in my head tomorrow.",
+				sv ? "Hiphop passar när jag går. Hittar alltid en takt att hålla." : "Hip hop's great for walking. Always a beat to keep time with.",
+				sv ? "Blues med munspel är riktigt fint. Jag har ett som ligger och väntar på att jag ska öva." : "Love blues harmonica. Mine's waiting for me to practise.",
+				sv ? "Klassiskt i hörlurar är fint. Hör man hur stråkarna svarar varandra?" : "Classical music sounds lovely in headphones. You can hear the strings answering each other."
+			};
+			return replies[i];
+		}
+	}
+	return "";
+}

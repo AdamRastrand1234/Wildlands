@@ -40,6 +40,14 @@ void add_survivor(ServerCtx@ ctx, const string&in name, const string&in role, co
 	ctx.sessions.insert_last(ps);
 }
 
+const string[] arena_fighters = {"Kite", "Alma", "Fox", "Bram", "Ember", "Rook", "Juno", "Nox", "Tess"};
+
+bool is_survivor_name(const string&in name) {
+	for (uint i = 0; i < favour_people.length(); i++) if (names_match(name, favour_people[i])) return true;
+	for (uint i = 0; i < arena_fighters.length(); i++) if (names_match(name, arena_fighters[i])) return true;
+	return false;
+}
+
 void populate_survivors(ServerCtx@ ctx) {
 	if (!ctx.offline) return;
 	add_survivor(ctx, "Mira", "trail guide", "wildlands_valley", 0, 0, -3, 3);
@@ -50,10 +58,9 @@ void populate_survivors(ServerCtx@ ctx) {
 	add_survivor(ctx, "Sable", "prospector", "cinder_vault", 0, 5, 3, -3);
 	add_survivor(ctx, "Nell", "caravan trader", "sunscar_basin", 0, 6, 3, 1);
 	add_survivor(ctx, "Rune", "lookout", "skywatch_citadel", 0, 7, 4, 2);
-	string[] fighters = {"Kite", "Alma", "Fox", "Bram", "Ember", "Rook", "Juno", "Nox", "Tess"};
 	string[] roles = {"sword fighter", "archer", "spear fighter"};
 	for (uint i = 0; i < arena_ids.length(); i++) {
-		for (uint j = 0; j < 3; j++) add_survivor(ctx, fighters[i * 3 + j], roles[j], arena_ids[i], int(j + 1), int(j));
+		for (uint j = 0; j < 3; j++) add_survivor(ctx, arena_fighters[i * 3 + j], roles[j], arena_ids[i], int(j + 1), int(j));
 	}
 	ctx.next_conversation = 9000;
 }

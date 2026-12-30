@@ -125,6 +125,49 @@ void check_social() {
 	println("PASS OOC, PM, follow, block, quiet and ambient conversation");
 }
 
+void check_conversation() {
+	send_ooc_line(client, "Mira, FISKESPÖ?");
+	advance(3000);
+	expect(last_line(BUF_OOC).find("två vass") >= 0, "Swedish uppercase");
+	uint count = buffers[BUF_OOC].lines.length();
+	submit_chat_line(client, " /pm Mira I like jazz", true);
+	expect(buffers[BUF_OOC].lines.length() == count && client.ooc_history.length() == 0 && client.chat_history.length() == 1,
+		"A pasted PM never enters OOC or OOC recall");
+	advance(3000);
+	expect(last_line(BUF_PM).find("Jazz") >= 0, "Whispered preference");
+	send_ooc_line(client, "Tack!");
+	advance(3000);
+	send_ooc_line(client, "Och sen?");
+	advance(3000);
+	expect(last_line(BUF_OOC).find("Vass") >= 0 && last_line(BUF_OOC).find("Mira") >= 0, "Public follow-up after unrelated private message");
+	send_ooc_line(client, "Mira, vad gillar jag?");
+	advance(3000);
+	expect(last_line(BUF_OOC).find("Inget än") >= 0, "Private preference is not public");
+	chat_dispatch_line(client, "/pm Mira What do I like?");
+	advance(3000);
+	expect(last_line(BUF_PM).find("jazz") >= 0, "Preference recalled only in same whisper");
+	send_ooc_line(client, "Mira, jag gillar te");
+	advance(3000);
+	send_ooc_line(client, "Minns du?");
+	advance(3000);
+	expect(last_line(BUF_OOC).find("Du gillar te") >= 0, "Scoped OOC memory");
+	send_ooc_line(client, "Mira, kör frågesport!");
+	advance(3000);
+	expect(last_line(BUF_OOC).find("Fråga 1") >= 0 && ctx.camp_chat.questions.length() == 3, "Quiz starts in Swedish");
+	send_ooc_line(client, "Otis, hur mår du?");
+	advance(3000);
+	string[] choices = {"A", "B", "C"};
+	for (uint n = 0; n < 3; n++) {
+		expect(ctx.camp_chat.questions.length() == 3 - n, "Quiz progress");
+		uint answer = uint(safe_int(camp_questions[uint(ctx.camp_chat.questions[0])][8], 0, 2, 0));
+		send_ooc_line(client, choices[n == 1 ? (answer + 1) % 3 : answer]);
+		advance(3000);
+		expect(last_line(BUF_OOC).find("Mira") >= 0, "Original quiz host replies");
+	}
+	expect(last_line(BUF_OOC).find("2 av 3") >= 0 && ctx.camp_chat.questions.length() == 0, "Quiz counts two correct answers");
+	println("PASS follow-ups, private memory, language and quiz");
+}
+
 void check_survival() {
 	MapInstance@ mi = ctx.player_map(hero);
 	int balance = client.coins;
@@ -359,6 +402,72 @@ void check_arenas() {
 	println("PASS arena exit, progression and safe recovery after closing in a match");
 }
 
+void gather_at(double x, double y, const string&in item, int qty) {
+	MapInstance@ mi = ctx.player_map(hero);
+	int count = hero.count_item(item);
+	// Move between nodes directly for this economy test. check_trails covers
+	// movement, collision and stairs without teleporting between stops.
+	world_transfer_player_map(ctx, hero, mi, x, y, 0, 0);
+	for (int i = 0; i < qty && hero.count_item(item) < count + qty; i++) {
+		advance(800);
+		send("ACT|interact");
+	}
+	expect(hero.count_item(item) >= count + qty, "Gather " + item + " on " + mi.slug);
+}
+
+void check_requests() {
+	send("SOCIAL|stay|Mira");
+	send("EXP|trade|buy|wood|2");
+	advance(300);
+	send("EXP|trade|buy|stone|3");
+	send("ACT|craft|r_stone_pick");
+	expect(client.count_inv("stone_pickaxe") > 0, "Craft mining tool from market materials");
+	for (uint i = 0; i < client.inv.length(); i++) {
+		if (client.inv[i].id == "stone_pickaxe") send("ACT|assign_hand|left|" + i);
+	}
+	if (client.active_hand != 1) send("ACT|hand|1");
+
+	for (uint i = 1; i < favour_people.length(); i++) {
+		string name = favour_people[i];
+		if (i > 1) travel(outpost_ids[i - 1]);
+		MapInstance@ mi = ctx.player_map(hero);
+		mi.mobs.resize(0);
+		mi.map.animal_spawns.resize(0);
+		if (name == "Jun") {
+			gather_at(65, 34, "shell", 2);
+			send("EXP|deliver|Jun");
+			expect(client.count_inv("shell") == 2, "Remote hand-in rejected");
+		}
+		if (name == "Lin") {
+			gather_at(19, 36, "reeds", 2);
+			gather_at(22, 21, "herbs", 4);
+			send("ACT|craft|r_wrap");
+			expect(client.count_inv("reed_wrap") == 1, "Make dressing for Ivo");
+		}
+		if (name == "Sable") {
+			gather_at(31, 32, "iron_ore", 2);
+			gather_at(33, 50, "crystal", 1);
+		}
+		if (name == "Nell") gather_at(71, 39, "fruit", 2);
+		MapSpawn@ sp = mi.map.spawns[0];
+		world_transfer_player_map(ctx, hero, mi, sp.x, sp.y, sp.z, sp.facing);
+		send("SOCIAL|follow|" + name);
+		PlayerSession@ bot = ctx.find_session_by_name(name);
+		for (int wait_steps = 0; wait_steps < 80 && get_3d_distance(bot.x, bot.y, bot.z, hero.x, hero.y, hero.z) > 2.5; wait_steps++)
+			advance(200);
+		int before = client.coins, held = client.count_inv(favour_goods[i]);
+		send("EXP|deliver|" + name);
+		expect(count_favours(client.favours) == int(i + 1) && client.coins == before + favour_pay[i] + (i == 7 ? 35 : 0),
+			"Delivery for " + name + " bot at " + bot.x + ", " + bot.y + ", " + bot.z);
+		expect(client.count_inv(favour_goods[i]) == held - favour_qty[i], "Exact quantity given to " + name);
+		send("SOCIAL|stay|" + name);
+	}
+	expect(client.save_offline(false), "Save completed deliveries");
+	client.disconnect_clean(true);
+	expect(client.start_offline(profile) && count_favours(client.favours) == 8, "All eight deliveries persisted");
+	println("PASS all survivor requests, mining, dressing, final bonus and reload");
+}
+
 void main() {
 	init_catalog();
 	check_chat_editor();
@@ -375,10 +484,12 @@ void main() {
 	advance(250);
 	expect(@client.net == null && @ctx.net == null && client.expeditions && client.coins == 12 && ctx.maps.length() == 11, "Offline data and capabilities");
 	check_social();
+	check_conversation();
 	check_survival();
 	check_trails();
 	check_duels();
 	check_arenas();
+	check_requests();
 	client.disconnect_clean();
 	@ctx = null;
 	@hero = null;

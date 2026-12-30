@@ -37,6 +37,63 @@ string small_talk(const string&in topic, uint voice, uint turn, bool more, bool 
 			sv ? "Ett kort lopp eller en duell. Jag säger alltid en runda till och så blir det fem." : "A short race or a duel. I always say one more round and end up playing five."
 		};
 	}
+	else if (topic == "happy") {
+		lines = {
+			sv ? "Vad skönt. Är det något särskilt som gått bra idag?" : "Glad to hear it. Anything go especially well today?",
+			sv ? "Då är vi två. Jag tänker hålla kvar den känslan ett tag." : "Same here. Hoping that feeling sticks around.",
+			sv ? "Kul att höra! Ska vi ta en runda eller bara prata?" : "Glad to hear it! Game or just chatting?"
+		};
+	}
+	else if (topic == "tired") {
+		lines = {
+			sv ? "Det låter tungt. Vill du prata en stund eller ska jag dra ett riktigt dåligt skämt?" : "That sounds rough. Want to talk or should I tell a really bad joke?",
+			sv ? "Usch, sådana dagar är sega. Jag finns kvar här om du vill ha sällskap." : "Those days drag on. I'll be around if you'd like some company.",
+			sv ? "Då tar vi det lugnt. Jag har tid." : "Let's take it easy, then. I've got time."
+		};
+	}
+	else if (topic == "weekend") {
+		lines = {
+			sv ? "Jag funderar på en långpromenad med en ljudbok. Har du något inplanerat?" : "I might take an audiobook for a long walk. Anything planned?",
+			sv ? "Sovmorgon, lång frukost, inga alarm. Det är planen." : "Sleep in, take my time over breakfast, no alarms. That's the plan.",
+			sv ? "Jag lovade några kompisar en spelkväll. Vi får se vem som somnar först." : "Promised some friends a game night. We'll see who falls asleep first."
+		};
+	}
+	else if (topic == "cinema") {
+		lines = {
+			sv ? "Jag gillar mysterier där man kan höra vem som kommer redan innan de säger något." : "I like mysteries where you can tell who's coming before they even speak.",
+			sv ? "Jag fastnar lätt i långa serier. Har du något tips med korta avsnitt?" : "I keep getting sucked into long series. Know any with short episodes?",
+			sv ? "En bra ljudbeskrivning gör så mycket för en film. Speciellt när hela skämtet bara är en blick." : "Good audio description makes such a difference, especially when a whole joke is just a look.",
+			sv ? "Jag har börjat lyssna på radioteater igen. Allt får mer plats i fantasin." : "I got back into radio drama recently. Lots of room for imagination."
+		};
+	}
+	else if (topic == "work") {
+		lines = {
+			sv ? "Dags för paus? Jag behöver alltid en promenad efter många timmar vid tangentbordet." : "Time for a break? I always need a walk after hours at a keyboard.",
+			sv ? "Jag hade nog trivts med ljudredigering. Fast jag skulle fastna på ett enda fotsteg i tre timmar." : "I'd enjoy audio editing. Although I'd spend three hours on a single footstep.",
+			sv ? "Jag jobbar bäst på morgonen. På kvällen blir det mest spel. Hur är det för dig?" : "I work best in the morning. Evenings are for games. How about you?"
+		};
+	}
+	else if (topic == "dinner") {
+		lines = {
+			sv ? "Hemgjord pizza med lite för mycket ost. Vad har du på din?" : "Homemade pizza with far too much cheese. What goes on yours?",
+			sv ? "Jag brukar laga extra pasta och kalla det matlåda. Sen tar jag en portion till och så var det med det." : "I make extra pasta and call it tomorrow's lunch. Then I have seconds.",
+			sv ? "Tacos, alla dagar. Jag brukar rosta majsen lite först." : "Tacos any day. I like to toast the corn a little first."
+		};
+	}
+	else if (topic == "laugh") {
+		lines = {
+			sv ? "Haha. Det där tänker jag ta som ett gott betyg." : "Ha! I'll take that as a compliment.",
+			sv ? "Nu skrattar jag också. Tappade nästan tangentbordet." : "Now I'm laughing too. Nearly dropped the keyboard.",
+			sv ? "Okej, jag får nog passa mig innan jag blir lägrets komiker." : "I'd better stop before I'm elected camp comedian."
+		};
+	}
+	else if (topic == "no") {
+		lines = {
+			sv ? "Okej, vi släpper det. Vad är du sugen på i stället?" : "Fair enough. What would you like to do instead?",
+			sv ? "Inga problem. Vi tar det en annan gång." : "No problem. Another time.",
+			sv ? "Då vet jag. Jag är kvar här om du vill snacka." : "Got it. I'll still be here if you want to chat."
+		};
+	}
 	else if (topic == "joke") {
 		lines = {
 			sv ? "Vad sa ena väggen till den andra? Vi möts i hörnet." : "What did one wall say to the other? Meet you at the corner.",

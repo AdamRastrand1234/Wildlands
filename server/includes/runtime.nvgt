@@ -505,10 +505,17 @@ void step_server_world(ServerCtx@ ctx, uint64 tick_start, int64 now_sec) {
 				ctx_sync_session_account(ctx, ps, now_sec, tick_start);
 			}
 		}
-		string serr;
-		if (ctx.accounts.dirty) ctx.accounts.save(serr);
-		if (ctx.objects_dirty) world_save_objects(ctx, serr);
-		if (ctx.report_store.dirty) ctx.report_store.save(serr);
+		string serr, failure;
+		if (ctx.accounts.dirty && !ctx.accounts.save(serr)) failure = serr;
+		if (ctx.objects_dirty && !world_save_objects(ctx, serr)) failure = serr;
+		if (ctx.report_store.dirty && !ctx.report_store.save(serr)) failure = serr;
+		if (failure != "" && !ctx.autosave_failed) {
+			ctx.logger.log("ERROR", "Autosave failed. " + failure);
+			if (@human != null) ctx.send_speech(human, MBUF_SYSTEM, true, "Autosave failed. " + failure + " Press Control S to retry.");
+		} else if (failure == "" && ctx.autosave_failed && @human != null) {
+			ctx.send_speech(human, MBUF_SYSTEM, false, "Autosave working again. Progress saved.");
+		}
+		ctx.autosave_failed = failure != "";
 	}
 }
 

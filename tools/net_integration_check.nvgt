@@ -137,8 +137,10 @@ class TestBot {
 	BotEnt@ find_grazer(const string&in id = "") {
 		for (uint i = 0; i < snap_ents.length(); i++) {
 			BotEnt@ e = snap_ents[i];
-			if ((e.kind == "rabbit" || e.kind == "deer") && e.y >= 72 && e.y <= 92 &&
-				(id == "" || e.id == id)) return e;
+			if (e.kind != "rabbit" && e.kind != "deer") continue;
+			// Identify the spawn zone only when selecting a target. A fleeing
+			// animal is allowed to cross the edge before its leash takes effect.
+			if (id == "" ? (e.y >= 69 && e.y <= 95) : e.id == id) return e;
 		}
 		return null;
 	}
@@ -516,7 +518,8 @@ void run_phase_1(const string&in host, uint16 port) {
 		}
 		for (int k = 0; k < 10; k++) {
 			BotEnt@ cur_m = dev.find_grazer(mob.id);
-			if (@cur_m == null || has_msg_containing(dev, "You defeated")) break;
+			if (has_msg_containing(dev, "You defeated")) break;
+			if (@cur_m == null) { pump_pair(dev, bob, alice, 120); continue; }
 			dev.send_ctrl("DEV|tp|TestDev|" + fmt2(cur_m.x) + "|" + fmt2(cur_m.y - 1.0) + "|0");
 			dev.send_input(0, 0);
 			pump_pair(dev, bob, alice, 100);
@@ -526,6 +529,11 @@ void run_phase_1(const string&in host, uint16 port) {
 		}
 		assert_true(has_msg_containing(dev, "You defeated"), "Melee + Bow hunt defeated wildlife mob");
 		BotEnt@ drop = dev.find_ent_prefix("d");
+		for (uint tries = 0; @drop == null && tries < 8; tries++) {
+			pump_pair(dev, bob, alice, 100);
+			@drop = dev.find_ent_prefix("d");
+		}
+		assert_true(@drop != null, "Wildlife loot reached the client snapshot");
 		if (@drop != null) {
 			dev.send_ctrl("DEV|tp|TestDev|" + fmt2(drop.x) + "|" + fmt2(drop.y) + "|0");
 			pump_pair(dev, bob, alice, 150);

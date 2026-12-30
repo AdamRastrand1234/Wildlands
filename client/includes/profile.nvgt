@@ -85,6 +85,7 @@ class ClientProfile {
 	int menu_theme = 0;
 	int bot_talk = 2, bot_language = 0, bot_skill = 1;
 	bool tutorial_done = false;
+	string offline_name = "Player";
 	string custom_host = "127.0.0.1";
 	uint16 custom_port = DEFAULT_PORT;
 	string[] blocked_players;
@@ -116,6 +117,7 @@ class ClientProfile {
 		menu_theme = 0;
 		bot_talk = 2; bot_language = 0; bot_skill = 1;
 		tutorial_done = false;
+		offline_name = "Player";
 		custom_host = "127.0.0.1";
 		custom_port = DEFAULT_PORT;
 		blocked_players.resize(0);
@@ -299,10 +301,14 @@ class ClientProfile {
 			}
 		}
 
+		if (kb_ver < 4) migrate_expedition_keys();
+
 		string ch = strip_control_chars(cfg.get_string("network", "custom_host", LOCAL_SERVER_HOST), 80);
 		if (ch.length() > 0) custom_host = ch;
 		custom_port = uint16(safe_int(cfg.get_string("network", "custom_port", "" + DEFAULT_PORT), 1024, 65535, DEFAULT_PORT));
 		tutorial_done = safe_int(cfg.get_string("player", "tutorial_done", "0"), 0, 1, 0) == 1;
+		string character = cfg.get_string("player", "offline_name", "Player");
+		if (name_is_valid(character)) offline_name = character;
 
 		blocked_players.resize(0);
 		string bl = cfg.get_string("social", "blocked", "");
@@ -311,6 +317,28 @@ class ClientProfile {
 			for (uint i = 0; i < parts.length(); i++) {
 				string low = sanitize_name(parts[i]).lower();
 				if (low.length() > 0 && !is_blocked(low)) blocked_players.insert_last(low);
+			}
+		}
+	}
+
+	void migrate_expedition_keys() {
+		// Honour a player's existing key first. Offer the displaced key to the
+		// new action if it is free, followed by unused letters and digits.
+		string[] added = {"ooc", "expeditions", "journal", "landmarks", "target", "face", "score", "spear"};
+		for (uint i = 0; i < keybinds.length(); i++) {
+			KeyBind@ kb = keybinds[i];
+			if (added.find(kb.action) < 0 || bind_conflict_label(kb.action, kb.key) == "") continue;
+			int[] choices;
+			for (uint j = 0; j < keybinds.length(); j++) {
+				if (keybinds[j].key == kb.key && keybinds[j].action != kb.action)
+					choices.insert_last(keybinds[j].default_key);
+			}
+			for (int k = KEY_A; k <= KEY_Z; k++) choices.insert_last(k);
+			for (int k = KEY_4; k <= KEY_9; k++) choices.insert_last(k);
+			for (uint j = 0; j < choices.length(); j++) {
+				if (bind_conflict_label(kb.action, choices[j]) != "") continue;
+				kb.key = choices[j];
+				break;
 			}
 		}
 	}
@@ -359,6 +387,7 @@ class ClientProfile {
 		ini_put(cfg, "network", "custom_host", custom_host);
 		ini_put(cfg, "network", "custom_port", "" + custom_port);
 		ini_put(cfg, "player", "tutorial_done", tutorial_done ? "1" : "0");
+		ini_put(cfg, "player", "offline_name", offline_name);
 
 		string bl = "";
 		for (uint i = 0; i < blocked_players.length(); i++) {

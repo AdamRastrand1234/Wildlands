@@ -3,7 +3,8 @@
 #include "survivors.nvgt"
 
 string talk_words(const string&in raw) {
-	string s = raw.lower().replace("å", "a", true).replace("ä", "a", true).replace("ö", "o", true);
+	string s = raw.replace("Å", "a", true).replace("Ä", "a", true).replace("Ö", "o", true);
+	s = s.lower().replace("å", "a", true).replace("ä", "a", true).replace("ö", "o", true);
 	string[] punctuation = {".", ",", "?", "!", "@", ":", ";", "(", ")", "-", "/", "_", "'", "\""};
 	for (uint i = 0; i < punctuation.length(); i++) s = s.replace(punctuation[i], " ", true);
 	while (s.find("  ") >= 0) s = s.replace("  ", " ", true);
@@ -16,6 +17,20 @@ bool mentions(const string&in line, const string[]@ words) {
 }
 
 string talk_topic(const string&in words) {
+	if (mentions(words, {"quiz", "fragesport", "trivia", "fragesallskap", "fraga mig nagot", "ask me a question"})) return "quiz";
+	if (mentions(words, {"do you remember", "what do i like", "my favourite", "my favorite", "vad gillar jag", "minns du", "kommer du ihag", "vad tycker jag om"})) return "recall";
+	if (mentions(words, {"keys", "keyboard", "controls", "keybindings", "keybinds", "tangenter", "tangentbord", "kommandon", "kortkommandon"})) return "keys";
+	if (mentions(words, {"save", "autosave", "save game", "spara", "sparas", "sparar"})) return "save";
+	if (mentions(words, {"hur mar ni", "hur ar det", "hur har du det", "how are things", "how was your day", "you okay"})) return "mood";
+	if (mentions(words, {"i m good", "i m fine", "i am fine", "doing well", "pretty good", "great thanks", "mar bra", "javligt bra", "det ar bra", "bara bra", "helt okej", "tack bra", "toppen"})) return "happy";
+	if (mentions(words, {"i m tired", "rough day", "i m sad", "not great", "bad day", "not so good", "mar daligt", "inte sa bra", "daligt", "trott", "ledsen", "jobbig dag", "jobbigt"})) return "tired";
+	if (mentions(words, {"weekend", "saturday", "sunday", "helg", "helgen", "lordag", "sondag", "fredag", "ikvall", "tonight"})) return "weekend";
+	if (mentions(words, {"film", "filmer", "movie", "movies", "series", "tv", "serier", "bio", "podcast", "podd", "serie"})) return "cinema";
+	if (mentions(words, {"work today", "at work", "study", "school", "college", "jobbet", "jobbar", "pluggar", "skolan", "skola", "studier"})) return "work";
+	if (mentions(words, {"favourite food", "favorite food", "pizza", "sushi", "pasta", "tacos", "favoritmat", "middag", "lunch", "frukost", "dinner"})) return "dinner";
+	if (mentions(words, {"haha", "hahaha", "hehe", "lol", "lmao", "hahah", "asg", "skratt", "hihi"})) return "laugh";
+	if (mentions(words, {"jazz", "metal", "hardrock", "pop", "rockmusik", "hip hop", "hiphop", "blues", "klassisk musik", "i like rock", "gillar rock"})) return "music";
+	if (mentions(words, {"no thanks", "nope", "no", "nej tack", "nej", "nepp", "nja"})) return "no";
 	if (mentions(words, {"can i help", "need anything", "any work", "request", "favour", "favor", "errand", "job", "behover du", "kan jag hjalpa", "tjanst", "arende", "jobb", "har du ett uppdrag", "har du nagot uppdrag"})) return "favour";
 	if (mentions(words, {"stop following", "stay here", "wait here", "sluta folja", "stanna har", "stanna", "vanta har"})) return "stay";
 	if (mentions(words, {"follow me", "come with me", "join me", "folj mig", "hang med", "folj med"})) return "follow";
@@ -43,7 +58,7 @@ string talk_topic(const string&in words) {
 	if (mentions(words, {"quest", "journal", "signals", "signal", "beacons", "uppdrag", "dagbok", "fyr", "mast", "signaler"})) return "signal";
 	if (mentions(words, {"rain", "night", "weather", "regn", "regnar", "natt", "vader", "vadret"})) return "weather";
 	if (mentions(words, {"travel", "map", "maps", "portal", "resa", "karta", "kartor", "reser", "hamn", "harbour", "saltwind", "pass", "vault", "basin", "marsh"})) return "travel";
-	if (mentions(words, {"track", "tracker", "radar", "sparning", "spara", "hitta", "orientation"})) return "tracker";
+	if (mentions(words, {"track", "tracker", "radar", "sparning", "spararen", "hitta", "orientation"})) return "tracker";
 	if (mentions(words, {"music", "musiken", "musik", "song", "band", "playlist", "lat", "lyssnar"})) return "music";
 	if (mentions(words, {"headphones", "audio", "sound", "sounds", "horlurar", "ljud", "ljudet", "volym"})) return "sound";
 	if (mentions(words, {"coffee", "tea", "kaffe", "te", "fika"})) return "coffee";
@@ -57,16 +72,14 @@ string talk_topic(const string&in words) {
 	return "chat";
 }
 
-void conversation_language(ServerCtx@ ctx, const string&in words, const string&in raw) {
-	if (ctx.chat_language != 0) {
-		ctx.swedish_chat = ctx.chat_language == 2;
-		return;
-	}
-	if (raw.find("å") >= 0 || raw.find("ä") >= 0 || raw.find("ö") >= 0 ||
-		mentions(words, {"hej", "hejsan", "tjena", "tja", "hejda", "halla", "tack", "var", "jag", "min", "mitt", "med", "du", "ni", "vad", "hur", "kan", "vill", "vi", "en", "ar", "det", "bra", "ja", "mer", "fiska", "vatten", "kaffe", "musik"}))
-		ctx.swedish_chat = true;
+bool conversation_language(ServerCtx@ ctx, TalkMemory@ memory, const string&in words, const string&in raw) {
+	if (ctx.chat_language != 0) return ctx.chat_language == 2;
+	if (raw.find("Å") >= 0 || raw.find("Ä") >= 0 || raw.find("Ö") >= 0 || raw.find("å") >= 0 || raw.find("ä") >= 0 || raw.find("ö") >= 0 ||
+		mentions(words, {"hej", "hejsan", "tjena", "tja", "hejda", "halla", "tack", "var", "jag", "min", "mitt", "med", "du", "ni", "vad", "hur", "kan", "vill", "vi", "en", "ar", "det", "bra", "ja", "mer", "fiska", "vatten", "kaffe", "musik", "nej", "vass", "tjena", "gillar", "hur", "fika"}))
+		return true;
 	else if (mentions(words, {"hi", "hello", "hey", "i", "me", "my", "you", "can", "the", "what", "how", "where", "yes", "thanks", "help", "more", "please", "fishing", "music", "coffee"}))
-		ctx.swedish_chat = false;
+		return false;
+	return memory.turns > 0 ? memory.swedish : ctx.swedish_chat;
 }
 
 bool survivor_available(PlayerSession@ human, PlayerSession@ bot, const string&in scope) {
@@ -85,7 +98,8 @@ PlayerSession@ conversation_voice(ServerCtx@ ctx, PlayerSession@ human, const st
 		return survivor_available(human, named, scope) ? named : null;
 	}
 	bool nearby = topic == "follow" || topic == "stay" || topic == "share" || topic == "favour";
-	bool recent = now < ctx.last_topic_time + 75000;
+	TalkMemory@ memory = ctx.channel_memory(scope);
+	bool recent = memory.recent(now);
 	PlayerSession@ best;
 	int highest = -10000;
 	for (uint i = 0; i < ctx.sessions.length(); i++) {
@@ -97,7 +111,7 @@ PlayerSession@ conversation_voice(ServerCtx@ ctx, PlayerSession@ human, const st
 			continue;
 		}
 		if (addressed) return bot;
-		if (scope == "ambient" && (bot.name == ctx.last_speaker || now < bot.survivor.next_speak)) continue;
+		if (scope == "ambient" && (bot.name == memory.speaker || now < bot.survivor.next_speak)) continue;
 		int weight = random(0, 15);
 		if (bot.current_map == human.current_map) weight += nearby ? 80 : 7;
 		if (@bot.arena != null) weight += topic == "pk" || topic == "gg" || topic == "bow" ? 13 : -9;
@@ -109,7 +123,8 @@ PlayerSession@ conversation_voice(ServerCtx@ ctx, PlayerSession@ human, const st
 		if (topic == "heal" && bot.name == "Lin") weight += 22;
 		if (topic == "cold" && bot.name == "Ivo") weight += 22;
 		if (topic == "iron" && bot.name == "Sable") weight += 22;
-		if (recent && bot.name == ctx.last_speaker && (topic == "more" || topic == "thanks" || topic == "chat")) weight += 60;
+		if (recent && bot.name == memory.speaker && (topic == memory.subject || topic == "more" || topic == "thanks" ||
+			topic == "chat" || topic == "no" || topic == "laugh" || topic == "happy" || topic == "tired" || topic == "recall")) weight += 60;
 		if (weight > highest) { highest = weight; @best = bot; }
 	}
 	return best;

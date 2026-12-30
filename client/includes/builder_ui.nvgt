@@ -85,27 +85,27 @@ void run_doc_reader(NetClient@ nc, const string&in title, const string&in doc_na
 	string[] entries;
 	for (uint i = 0; i < raw_lines.length(); i++) {
 		string t = raw_lines[i].trim_whitespace();
+		while (t.starts_with("#")) t = t.substr(1).trim_whitespace();
+		if (t.starts_with("- ")) t = t.substr(2);
+		t = t.replace("**", "", true).replace("`", "", true);
 		if (t.length() > 0) entries.insert_last(t);
 	}
 	if (entries.length() == 0) entries.insert_last(fallback_txt);
 
-	while (@nc != null && nc.state == CONN_READY || @nc == null) {
-		menu m;
-		init_std_menu(m, title + ". " + entries.length() + " lines. Up and Down to read, Enter to repeat or Escape to close.");
-		for (uint i = 0; i < entries.length(); i++) {
-			m.add_item(entries[i], "" + i);
-		}
-		m.add_item("Close Guide", "__close");
-		while (m.monitor()) {
+	// Keep one menu alive so Enter repeats the line without moving the
+	// reading cursor to the start of the guide.
+	menu m;
+	init_std_menu(m, title + ". " + entries.length() + " lines. Up and Down to read, Enter to repeat or Escape to close.");
+	for (uint i = 0; i < entries.length(); i++) m.add_item(entries[i], "" + i);
+	m.add_item("Close Guide", "__close");
+	while (@nc == null || nc.state == CONN_READY) {
+		if (m.monitor()) {
 			wait(5);
-			if (@nc != null) {
-				nc.pump();
-				if (nc.state != CONN_READY) return;
-			}
-			g_audio.tick_menu_audio();
+			pump_menu_net(nc);
+			continue;
 		}
 		string sel = m.selected_item_id;
-		if (sel.length() == 0 || sel == "__close") break;
+		if (sel == "" || sel == "__close") break;
 		int idx = safe_int(sel, 0, int(entries.length()) - 1, -1);
 		if (idx >= 0) say(entries[uint(idx)], true);
 	}

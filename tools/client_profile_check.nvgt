@@ -111,6 +111,14 @@ void main() {
 	assert_true(pmig2.get_bind_key("use_hand") == KEY_SPACE && pmig2.get_bind_key("jump") == KEY_SPACE, "v2 INI migrated use_hand & jump to v3 defaults");
 	assert_true(pmig2.get_bind_key("attack") == KEY_Z, "v2 INI migration preserved unaffected custom attack bind");
 
+	string v3_ini = "[keybinds]\r\nschema_version=3\r\nattack=" + KEY_T + "\r\nchat=" + KEY_Y + "\r\n";
+	p4.write_atomic(p4.settings_path(), v3_ini);
+	ClientProfile pmig3;
+	pmig3.dir_override = tmp_dir;
+	pmig3.load();
+	assert_true(pmig3.get_bind_key("attack") == KEY_T && pmig3.get_bind_key("target") == KEY_F, "Keep custom attack and move new nearest key");
+	assert_true(pmig3.get_bind_key("chat") == KEY_Y && pmig3.get_bind_key("ooc") == KEY_SLASH, "Keep custom chat without opening two inputs");
+
 	// Corrupt primary settings.ini & verify fallback to .bak cleanly
 	p4.write_atomic(p4.settings_path(), "BROKEN");
 	assert_true(file_exists(p4.settings_path() + ".bak"), ".bak backup exists");

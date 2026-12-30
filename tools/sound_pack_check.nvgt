@@ -10,6 +10,13 @@ void sound_check(bool ok, const string&in label) {
 void main() {
 	ClientProfile prof;
 	g_audio.init(true, prof);
+	MapEmitter beacon;
+	beacon.x = 0; beacon.y = 0; beacon.z = 0; beacon.range = 20; beacon.volume = 0.5;
+	beacon.sound_file = "builder/beacon_ping.ogg";
+	sound_check(pulsed_emitter(beacon) && emitter_gain(beacon, 0, 0, 0) == 0.5f && emitter_gain(beacon, 20, 0, 0) == 0.0f,
+		"map beacon pulses only inside range");
+	beacon.sound_file = "survival/campfire_loop.ogg";
+	sound_check(!pulsed_emitter(beacon) && emitter_gain(beacon, 0, 0, 17.5) == 0.25f, "3D emitter fades at edge");
 	pack_file@ src;
 	sound_check(resolve_cue("../server/data/accounts.dat", src) == "", "no relative path traversal");
 	string[] steps = {"grass", "snow", "ice", "gravel", "metal", "marsh", "mud", "leaves"};

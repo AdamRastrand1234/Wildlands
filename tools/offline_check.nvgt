@@ -35,7 +35,17 @@ void main() {
 	nc.send_control("ACT|build|chest");
 	nc.pump();
 	require_offline(nc.objs.length() == 1 && nc.objs[0].type == "chest", "Build a chest");
-	nc.disconnect_clean();
+	// An existing file cannot be a directory. Simulate an unwritable path
+	// inside the test profile without modifying PC permissions.
+	string original = nc.offline.ctx.accounts.db_path;
+	nc.offline.ctx.accounts.db_path = original + "/bad.dat";
+	nc.offline.ctx.next_autosave_ms = 0;
+	wait(50);
+	nc.pump();
+	require_offline(nc.offline.ctx.autosave_failed && !nc.save_offline(false) && nc.state == CONN_READY, "Failed save keeps session open");
+	nc.offline.ctx.accounts.db_path = original;
+	require_offline(nc.save_offline() && !nc.offline.ctx.autosave_failed, "Manual retry saves successfully");
+	nc.disconnect_clean(true);
 	require_offline(@nc.offline == null && nc.state == CONN_IDLE, "World closed");
 	require_offline(!file_exists(prof.wallet_path()), "Offline play must not create wallet entries");
 	require_offline(nc.start_offline(prof), "Reopen offline game");
@@ -45,6 +55,23 @@ void main() {
 	require_offline(nc.objs.length() == 1 && nc.objs[0].type == "chest", "Chest restored");
 	nc.disconnect_clean();
 
+	// Alternate characters must not inherit gear, chat or structures.
+	require_offline(offline_dir(prof.app_dir(), "../abc") == "" && offline_dir(prof.app_dir(), "miRA") == "" &&
+		offline_dir(prof.app_dir(), "Kite") == "", "Check character and reserved names");
+	add_buffer(BUF_PM, "Previous session");
+	prof.offline_name = "Trail_7";
+	require_offline(nc.start_offline(prof), "Open second world");
+	require_offline(nc.my_name == "Trail_7" && nc.objs.length() == 0 && buffers[BUF_PM].lines.length() == 0, "Isolated character and private chat");
+	nc.offline.player.add_item("crystal", 1);
+	nc.disconnect_clean();
+	string[] names = offline_characters(prof.app_dir());
+	require_offline(names.length() == 2 && names[0] == "Player" && names[1] == "Trail_7", "World catalogue");
+	require_offline(nc.start_offline(prof) && nc.count_inv("crystal") == 1, "Named character saved");
+	nc.disconnect_clean();
+	prof.offline_name = "Player";
+	require_offline(nc.start_offline(prof) && nc.objs.length() == 1 && nc.count_inv("crystal") == 0, "Original world unaffected");
+	nc.disconnect_clean();
+
 	// Refuse a damaged save without overwriting it or entering the world.
 	string db = dir + "/accounts.dat";
 	file_put_contents(db, "invalid", false);
@@ -52,6 +79,10 @@ void main() {
 	nc.disconnect_clean();
 	require_offline(file_get_contents(db) == "invalid" && @nc.offline == null, "Failed load leaves save untouched");
 	string[]@ files = find_files(dir + "/*");
+	for (uint i = 0; i < files.length(); i++) file_delete(dir + "/" + files[i]);
+	directory_delete(dir);
+	dir = offline_dir(prof.app_dir(), "Trail_7");
+	@files = find_files(dir + "/*");
 	for (uint i = 0; i < files.length(); i++) file_delete(dir + "/" + files[i]);
 	directory_delete(dir);
 	directory_delete(prof.app_dir());
