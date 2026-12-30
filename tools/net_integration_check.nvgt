@@ -132,6 +132,17 @@ class TestBot {
 		return q;
 	}
 
+	// A practice survivor at the settlement also has an m-prefixed ID.
+	// Keep attacking the same grazing animal even if snapshot order changes.
+	BotEnt@ find_grazer(const string&in id = "") {
+		for (uint i = 0; i < snap_ents.length(); i++) {
+			BotEnt@ e = snap_ents[i];
+			if ((e.kind == "rabbit" || e.kind == "deer") && e.y >= 72 && e.y <= 92 &&
+				(id == "" || e.id == id)) return e;
+		}
+		return null;
+	}
+
 	BotEnt@ find_ent_prefix(const string&in id_prefix) {
 		for (uint i = 0; i < snap_ents.length(); i++) {
 			if (snap_ents[i].id.starts_with(id_prefix)) return snap_ents[i];
@@ -191,6 +202,7 @@ class TestBot {
 					for (uint i = 0; i < chunks.length(); i++) joined += chunks[i];
 					string merr;
 					map_ok = map.load_from_string(wire_unescape(joined), merr);
+					if (!map_ok) println("Map parse failure for " + label + ". " + merr);
 				}
 			}
 		} else if (ch == CH_CONTROL && op == "INV") {
@@ -302,8 +314,9 @@ void run_phase_1(const string&in host, uint16 port) {
 	assert_true(dev.wait_for_op(CH_CONTROL, "AUTH_OK|TestDev|", 3000) != "", "Dev AUTH_OK");
 	assert_true(dev.rank == RANK_DEV, "devs.txt promoted TestDev to RANK_DEV");
 	assert_true(dev.wait_for_op(CH_CONTROL, "MAP_HDR|", 3000) != "", "Dev MAP_HDR");
-	dev.drain(300);
-	assert_true(dev.map_ok && dev.snap_ok, "Dev assembled map & snapshot");
+	timer assembly;
+	while ((!dev.map_ok || !dev.snap_ok) && assembly.elapsed < 3000) dev.drain(25);
+	assert_true(dev.map_ok && dev.snap_ok, "Dev map=" + dev.map_ok + " chunks=" + dev.expected_chunks + " snapshot=" + dev.snap_ok + " events=" + dev.log.length());
 
 	TestBot@ alice = TestBot("Alice");
 	assert_true(alice.connect_and_hello(host, port), "Alice WELCOME");
@@ -472,12 +485,12 @@ void run_phase_1(const string&in host, uint16 port) {
 	dev.send_ctrl("DEV|spawn_item|TestDev|wooden_bow|1");
 	dev.send_ctrl("DEV|spawn_item|TestDev|arrow|5");
 	// Move into Whispering Woods Grazers E zone (44..104 x 72..92, 5000ms timer) and wait for spawn if server just booted
-	dev.send_ctrl("DEV|tp|TestDev|60|82|0");
+	dev.send_ctrl("DEV|tp|TestDev|74|82|0");
 	BotEnt@ mob = null;
 	timer mob_wt;
 	while (mob_wt.elapsed < 6000) {
-		dev.drain(200);
-		@mob = dev.find_ent_prefix("m");
+		pump_pair(dev, bob, alice, 200);
+		@mob = dev.find_grazer();
 		if (@mob != null) break;
 	}
 	assert_true(@mob != null, "Whispering Woods E spawn zone populated wildlife dynamically");
@@ -485,15 +498,15 @@ void run_phase_1(const string&in host, uint16 port) {
 		// Teleport directly behind mob within melee range and strike until killed!
 		dev.send_ctrl("DEV|tp|TestDev|" + fmt2(mob.x) + "|" + fmt2(mob.y - 1.0) + "|0");
 		dev.send_input(0, 0); // Facing North (+Y) toward mob
-		dev.drain(150);
+		pump_pair(dev, bob, alice, 150);
 		int bow_slot = dev.inv_slot_of("wooden_bow");
 		if (bow_slot >= 0) {
 			dev.send_ctrl("ACT|assign_hand|right|" + bow_slot);
 			dev.send_ctrl("ACT|hand|2");
-			dev.drain(80);
+			pump_pair(dev, bob, alice, 80);
 			int arr_before = dev.inv_qty_of("arrow");
 			dev.send_ctrl("ACT|attack");
-			dev.drain(250);
+			pump_pair(dev, bob, alice, 250);
 			assert_true(dev.inv_qty_of("arrow") == arr_before - 1, "Firing wooden_bow consumed 1 arrow");
 		}
 		int axe_slot = dev.inv_slot_of("stone_axe");
@@ -502,23 +515,23 @@ void run_phase_1(const string&in host, uint16 port) {
 			dev.send_ctrl("ACT|hand|1");
 		}
 		for (int k = 0; k < 10; k++) {
-			BotEnt@ cur_m = dev.find_ent_prefix("m");
-			if (@cur_m == null) break;
-			dev.send_ctrl("DEV|tp|TestDev|" + fmt2(cur_m.x) + "|" + fmt2(cur_m.y - 0.9) + "|0");
+			BotEnt@ cur_m = dev.find_grazer(mob.id);
+			if (@cur_m == null || has_msg_containing(dev, "You defeated")) break;
+			dev.send_ctrl("DEV|tp|TestDev|" + fmt2(cur_m.x) + "|" + fmt2(cur_m.y - 1.0) + "|0");
 			dev.send_input(0, 0);
-			dev.drain(100);
+			pump_pair(dev, bob, alice, 100);
 			dev.send_ctrl("ACT|attack");
-			dev.drain(700);
+			pump_pair(dev, bob, alice, 700);
 			if (has_msg_containing(dev, "You defeated")) break;
 		}
 		assert_true(has_msg_containing(dev, "You defeated"), "Melee + Bow hunt defeated wildlife mob");
 		BotEnt@ drop = dev.find_ent_prefix("d");
 		if (@drop != null) {
 			dev.send_ctrl("DEV|tp|TestDev|" + fmt2(drop.x) + "|" + fmt2(drop.y) + "|0");
-			dev.drain(150);
+			pump_pair(dev, bob, alice, 150);
 			dev.log.resize(0);
 			dev.send_ctrl("ACT|gather");
-			dev.drain(200);
+			pump_pair(dev, bob, alice, 200);
 			assert_true(has_msg_containing(dev, "Picked up"), "Picked up LootDrop from slain wildlife");
 		}
 	}
@@ -1011,7 +1024,58 @@ void run_phase_1(const string&in host, uint16 port) {
 	println("PASS: Phase 1 full gameplay integration checks succeeded!");
 }
 
+void verify_online_expeditions(const string&in host, uint16 port) {
+	TestBot a("Harbor"), b("Coast");
+	assert_true(a.connect_and_hello(host, port) && b.connect_and_hello(host, port), "Expedition clients connected");
+	a.send_ctrl("REG|Harbor|harbor_test_077");
+	b.send_ctrl("REG|Coast|coast_test_088");
+	pump_pair(a, b, null, 450);
+	assert_true(a.authed && b.authed && has_msg_containing(a, "EXP_STATE|0|12|0|0"), "Online journal initialized");
+	a.send_chat(pkt_4("CHAT", "ooc", "-", wire_escape("Var finns spöet?")));
+	string reply = b.wait_for_op(CH_CHAT, "CHAT_MSG|ooc|Harbor|", 1500);
+	assert_true(wire_unescape(reply).find("Var finns spöet?") >= 0, "OOC reaches second client with UTF-8");
+	b.send_ctrl("SOCIAL|block|Harbor");
+	pump_pair(a, b);
+	a.send_chat("CHAT|ooc|-|ooc_hidden");
+	pump_pair(a, b);
+	assert_true(!has_msg_containing(b, "ooc_hidden") && has_msg_containing(a, "ooc_hidden"), "OOC respects blocks");
+	b.send_ctrl("SOCIAL|unblock|Harbor");
+	pump_pair(a, b);
+	int have = b.inv_qty_of("reeds");
+	a.send_ctrl("EXP|trade|buy|reeds|2");
+	pump_pair(a, b);
+	assert_true(has_msg_containing(a, "EXP_STATE|0|8|0|0"), "Server granted the purchase");
+	a.send_ctrl("EXP|give|Coast|reeds|2");
+	pump_pair(a, b);
+	assert_true(b.inv_qty_of("reeds") == have + 2, "Inventory handoff to nearby player");
+	a.send_ctrl("PK|join|echo_foundry");
+	pump_pair(a, b);
+	a.send_ctrl("PK|status");
+	pump_pair(a, b);
+	assert_true(a.cur_map == "echo_foundry" && has_msg_containing(a, "Waiting for opponents"), "Waiting room before second player");
+	b.send_ctrl("PK|join|echo_foundry");
+	pump_pair(a, b, null, 250);
+	assert_true(b.cur_map == a.cur_map && has_msg_containing(b, "Round started") && has_msg_containing(a, "Round started"), "Online PK starts");
+	a.send_ctrl("PK|equip|2");
+	a.send_ctrl("ACT|attack");
+	a.send_ctrl("PK|status");
+	pump_pair(a, b);
+	assert_true(has_msg_containing(a, "11 arrows") && has_msg_containing(a, "Coast 0"), "Cross-client scoreboard");
+	a.send_ctrl("PK|leave");
+	b.send_ctrl("PK|leave");
+	pump_pair(a, b, null, 200);
+	assert_true(a.cur_map == "wildlands_valley" && b.cur_map == a.cur_map && b.inv_qty_of("reeds") == have + 2, "Both returned with gear");
+	pump_pair(a, b, null, 1500);
+	b.send_ctrl("EXP|travel|saltwind_harbour");
+	pump_pair(a, b, null, 250);
+	assert_true(b.cur_map == "saltwind_harbour" && b.map_ok && a.cur_map == "wildlands_valley", "Travel affects one player");
+	a.close();
+	b.close();
+	println("[Phase 2] PASS online OOC, blocking, trade, exchange, arena and travel");
+}
+
 void run_phase_2(const string&in host, uint16 port) {
+	verify_online_expeditions(host, port);
 	println("[Phase 2] Verifying restart persistence (structures, chest, ban/unban, WHO numeric rank, PING, LOGOUT)...");
 	string tok_path = directory_exists("_tmp_net_test") ? "_tmp_net_test/phase1_token.txt" : "tools/_tmp_net_test/phase1_token.txt";
 	string saved_tok = file_get_contents(tok_path).trim_whitespace();

@@ -2,6 +2,7 @@
 // nvgt tools/build_sound_pack.nvgt -- <folder> <output.dat> [--verify]
 // nvgt tools/build_sound_pack.nvgt -- <folder> <output folder> --banks [--verify]
 #pragma console
+#include "../common/library_sort.nvgt"
 
 void pack_check(bool ok, const string&in message) {
 	if (ok) return;
@@ -72,7 +73,7 @@ void main() {
 	pack_check(directory_exists(root) && (banks || dest.lower().ends_with(".dat")), "Check source and destination.");
 	string[] files;
 	collect_library(root, "", files);
-	files.sort_ascending();
+	sort_library_names(files);
 	pack_check(files.length() > 0, "No sounds found.");
 	uint64 total = 0;
 	if (!banks) {

@@ -14,6 +14,7 @@ class OfflineGame {
 		ctx.offline = true;
 		ctx.headless = true;
 		ctx.server_name = "Offline World";
+		ctx.motd = "Wildlands. Y opens out of character chat. F5 for survivors and F7 for travel, trade and PK. J reads the field journal.";
 		ctx.data_dir = profile_dir + "/offline";
 		@save_lock = instance(GAME_APP + ctx.data_dir);
 		if (save_lock.is_already_running) {
@@ -53,6 +54,7 @@ class OfflineGame {
 		elapsed.restart();
 		handle_control_packet(ctx, player, pkt_parse(pkt_3("HELLO", "" + PROTO_VERSION, GAME_VERSION)), 0, int64(TIME_STAMP));
 		complete_login(ctx, player, acc, "", 1);
+		populate_survivors(ctx);
 		ctx.next_autosave_ms = 10000;
 		return ctx.accounts.save(err);
 	}

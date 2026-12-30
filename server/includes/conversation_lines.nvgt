@@ -1,0 +1,146 @@
+// Dialogue combines the speaker's own plans, actual positions and inventory
+// with short authored exchanges. It also works without a speech synthesizer.
+#include "conversation.nvgt"
+
+string talk_direction(PlayerSession@ human, double x, double y, bool sv) {
+	double d = get_2d_distance(human.x, human.y, x, y);
+	if (d < 1) return sv ? "precis här" : "right here";
+	double bearing = bearing_to(human.x, human.y, x, y);
+	string[] compass = {"norr", "nordöst", "öst", "sydöst", "söder", "sydväst", "väst", "nordväst"};
+	string label = sv ? compass[uint(wrap_deg(round_deg(bearing) + 22) / 45)] : compass_name(bearing);
+	return "" + round_coord(d) + (sv ? " steg åt " : " steps ") + label;
+}
+
+string resource_tip(ServerCtx@ ctx, PlayerSession@ human, const string&in topic, bool sv) {
+	MapInstance@ mi = ctx.player_map(human);
+	string thing = topic;
+	if (topic == "wood") thing = sv ? "Ved" : "Wood";
+	else if (topic == "reeds") thing = sv ? "Vass" : "Reeds";
+	else if (topic == "stone") thing = sv ? "Sten" : "Stone";
+	else if (topic == "iron") thing = sv ? "Järnmalm" : "Iron ore";
+	else if (topic == "water") thing = sv ? "Vatten" : "Water";
+	double best = 1e6, tx = 0, ty = 0, tz = 0;
+	for (uint i = 0; i < mi.nodes.length(); i++) {
+		ResourceNode@ n = mi.nodes[i];
+		if (n.charges == 0) continue;
+		if (!((topic == "wood" && (n.type == "tree" || n.type == "driftwood")) ||
+			(topic == "stone" && n.type == "rock") || (topic == "iron" && n.type == "iron_vein") || n.type == topic)) continue;
+		double d = get_3d_distance(human.x, human.y, human.z, n.x, n.y, n.z);
+		if (d < best) { best = d; tx = n.x; ty = n.y; tz = n.z; }
+	}
+	if (topic == "water") {
+		for (uint i = 0; i < mi.map.waters.length(); i++) {
+			MapWater@ w = mi.map.waters[i];
+			double x = clampd(human.x, w.min_x, w.max_x), y = clampd(human.y, w.min_y, w.max_y);
+			double d = get_3d_distance(human.x, human.y, human.z, x, y, w.max_z);
+			if (d < best) { best = d; tx = x; ty = y; tz = w.max_z; }
+		}
+	}
+	if (best > 10000) {
+		if (topic == "water") return sv ? "Jag ser inget vatten här. Köp en flaska på en utpost." : "No water here that I can see. Buy a flask at an outpost.";
+		return thing + (sv ? " finns inte att hämta här just nu. Prova marknaden vid en utpost." : " is scarce here right now. Try an outpost market.");
+	}
+	string height = abs(human.z - tz) < 1 ? "" : (sv ? ", höjd " : ", height ") + round_coord(tz);
+	string tip = sv ? " Använd E där." : " Use E there.";
+	if (topic == "iron") tip = sv ? " Ta med en hacka." : " Take a pickaxe.";
+	return thing + ", " + talk_direction(human, tx, ty, sv) + height + ", " + round_coord(tx) + ", " + round_coord(ty) + "." + tip;
+}
+
+string conversation_answer(ServerCtx@ ctx, PlayerSession@ human, PlayerSession@ bot, const string&in topic, bool more, bool sv, uint64 now) {
+	SurvivorMind@ b = bot.survivor;
+	MapInstance@ mi = ctx.player_map(human);
+	MapInstance@ home = ctx.player_map(bot);
+	string zone = home.map.zone_name_at(bot.x, bot.y, bot.z);
+	string place = home.map.name + ", " + zone;
+	uint voice = uint(b.personality) % 4;
+	if (topic == "follow" || topic == "stay") return companion_order(ctx, bot, human, topic == "follow", sv);
+	if (topic == "share") return share_with_player(ctx, bot, human, sv, now);
+	if (topic == "location") {
+		if (human.current_map != bot.current_map) return (sv ? "Jag är i " : "I'm at ") + place + ".";
+		return zone + ", " + talk_direction(human, bot.x, bot.y, sv) + (sv ? " från dig." : " from you.");
+	}
+	if (topic == "lost") {
+		string here = mi.map.zone_name_at(human.x, human.y, human.z);
+		MapSpawn@ sp = mi.map.spawns[0];
+		return here + ", " + mi.map.name + ". " + (sv ? "Startpunkten är " : "The first spawn is ") + talk_direction(human, sp.x, sp.y, sv) + ".";
+	}
+	if (topic == "activity" || topic == "identity") {
+		string[] jobs = {"vägvisare", "kock", "fiskare", "örtkännare", "klättrare", "gruvarbetare", "handlare", "spanare"};
+		string[] pk_jobs = {"svärdskämpe", "bågskytt", "spjutkämpe"};
+		string role = @bot.arena == null ? jobs[uint(b.personality)] : pk_jobs[uint(b.personality)];
+		if (sv) {
+			if (b.follows == human.name) return "Jag går bakom dig och håller utkik efter vilda djur.";
+			if (b.target != "" && b.windup != 0) return "Har precis fått syn på " + b.target + ". Önska mig lycka till!";
+			if (b.resource >= 0 && topic == "activity") return "Jag samlar material i " + zone + ". Har " + bot.count_item("wood") + " ved i väskan just nu.";
+			return "Jag är " + bot.name + ", " + role + " i " + place + ". Jag är en av offlinebotarna.";
+		}
+		return "I'm " + bot.name + ", a " + b.role + " bot. I'm " + b.task + " in " + home.map.name + ".";
+	}
+	if (topic == "mood") {
+		if (bot.hp < 60) return sv ? "Rätt mör efter senaste smällen. Jag har " + bot.hp + " hälsa kvar." : "A little bruised. Only " + bot.hp + " health left.";
+		if (ctx.is_map_raining(home)) return sv ? "Blöt. Lite väl blöt. Hur är det själv?" : "Damp. Very damp. How about you?";
+		return sv ? "Rätt bra! Tog en paus i " + zone + ". Hur är det själv?" : "Good! Taking a breather over in " + zone + ". How are you?";
+	}
+	if (topic == "weather") {
+		string time = ctx.is_map_night(mi) ? (sv ? "natt" : "night") : (sv ? "dag" : "day");
+		string rain = ctx.is_map_raining(mi) ? (sv ? "regn" : "rain") : (sv ? "uppehåll" : "dry skies");
+		return mi.map.name + ", " + time + (sv ? " och " : " and ") + rain + (sv ? ". Du har " : ". Your warmth is ") + human.warmth + (sv ? " i värme." : ".");
+	}
+	if (topic == "water" || topic == "wood" || topic == "reeds" || topic == "stone" || topic == "iron") {
+		if (!more) return resource_tip(ctx, human, topic, sv);
+		if (topic == "water") return sv ? "Stå i vattnet och tryck E. Tomma flaskor fylls först, sedan dricker du direkt." : "Stand in the water and use E. You'll fill any empty flasks before taking a drink.";
+		if (topic == "iron") return sv ? "Gör en hacka med två ved och tre stenar. Välj den med 1 eller 2 innan du bryter malm." : "Make a pickaxe with two wood and three stone. Select it with 1 or 2 before mining.";
+		return sv ? "Välj föremålet med minus eller likamed. Backsteg startar ljudspårningen. O läser upp avståndet." : "Browse with minus or equals. Backspace tracks, O reads the distance.";
+	}
+	if (topic == "rod" || (topic == "fish" && human.count_item("fishing_rod") == 0 && !more)) {
+		if (more) return resource_tip(ctx, human, human.count_item("reeds") < 2 ? "reeds" : "wood", sv);
+		return sv ? "Tryck C. Till ett fiskespö behöver du två ved och två vass. Du har " + human.count_item("wood") + " ved och " + human.count_item("reeds") + " vass."
+			: "Press C. A fishing rod takes two wood and two reeds. You've got " + human.count_item("wood") + " wood and " + human.count_item("reeds") + " reeds.";
+	}
+	if (topic == "fish") {
+		if (human.fish_bite > 0) return sv ? "Stå kvar. Vänta på nappet och tryck mellanslag inom tre sekunder." : "Don't move. At the bite cue you have three seconds to press Space.";
+		if (more && human.count_item("fishing_rod") > 0) return resource_tip(ctx, human, "water", sv);
+		return sv ? "Håll spöet högst tre steg från vattnet. Kasta med mellanslag, vänta på napp och tryck igen." : "Select your rod within three steps of water. Space casts. Listen for the bite and press Space again.";
+	}
+	if (topic == "food") {
+		if (more || human.count_item("raw_fish") > 0) return sv ? "Tryck C vid elden. Fisk, två svampar och en ört räcker till gryta." : "Press C near a fire. Fish, two mushrooms and an herb make a good stew.";
+		return sv ? "Du har " + human.count_item("berries") + " bär. Tryck I och välj med Enter. Fråga någon nära dig om du kan få mat." : "You've got " + human.count_item("berries") + " berries. Use I and Enter to eat. Try asking someone close by to share food.";
+	}
+	if (topic == "cold") {
+		if (more) return sv ? "Det går åt fyra vass och två skinn till en vinterjacka. Ta på den med Enter i ryggsäcken." : "Four reeds and two hides make a coat. Press Enter on it in your pack.";
+		return sv ? "Din värme är " + human.warmth + ". Välj facklan i ryggsäcken med Enter eller gå till elden." : "Warmth is at " + human.warmth + ". Press Enter on your torch in your pack, or find a fire.";
+	}
+	if (topic == "heal") return more || human.is_fractured(now) ?
+		(sv ? "En skena av två ved och en ört hjälper mot benbrott. Bandage fungerar också." : "Two wood and an herb make a splint for fractures. A bandage works too.") :
+		(sv ? "Du har " + human.hp + " hälsa. Två vass och en ört ger ett förband." : "You're on " + human.hp + " health. Two reeds and an herb make a dressing.");
+	if (topic == "pk") {
+		if (@human.arena != null) return (sv ? "Du har " : "You're on ") + human.arena.score + (sv ? " av 5 poäng. T hittar en motståndare, Q vänder dig dit." : " of 5 points. T picks a rival, Q faces them.");
+		if (more) return sv ? "1 väljer svärd, 2 båge, 3 spjut. Håll G när du hör att någon laddar ett slag." : "1 sword, 2 bow, 3 spear. Guard with G when you hear someone winding up.";
+		return sv ? "F7 vid en säker utpost, välj PK. Breakwater är bra för närstrid. Först till fem. Du behåller dina saker." : "F7 at a safe outpost, then PK. Breakwater is good for melee. First to five, and your pack stays safe.";
+	}
+	if (topic == "bow") return @human.arena != null ?
+		(sv ? "Tryck 2, sikta med T och Q, skjut med F. Du har " + human.arena.arrows + " pilar kvar." : "2, then T and Q to aim. Fire with F. You've got " + human.arena.arrows + " arrows.") :
+		(sv ? "En båge kostar fyra ved och ett skinn vid arbetsbänken. Två ved och en sten ger sex pilar." : "At a bench, four wood and a hide make a bow. Two wood and one stone make six arrows.");
+	if (topic == "build") return more ? (sv ? "Arbetsbänken tar sex ved och två stenar. Ställ den nära elden om du vill smida ett svärd." : "A bench takes six wood and two stone. Place it by a fire if you want to forge a sword.") :
+		(sv ? "Börja med en lägereld. Fyra ved, två stenar. Tillverka med C och placera med B." : "Start with a campfire. Four wood, two stone. Make it with C, place it with B.");
+	if (topic == "trade") {
+		if (more) return sv ? "Jag plockar snäckor vid bryggan i Saltwind. De ger fyra mynt styck." : "I collect shells by the Saltwind pier. Four coins each.";
+		return (sv ? "Öppna marknaden med F7 i en säker zon. Du har " : "Open the market with F7 in a safe area. You have ") + human.account.coins + (sv ? " mynt." : " coins.");
+	}
+	if (topic == "signal") {
+		int next = outpost_ids.find(mi.slug) - 1;
+		if (next < 0 || next >= 5 || (human.account.journal & (1 << next)) != 0) {
+			next = 0;
+			while (next < 5 && (human.account.journal & (1 << next)) != 0) next++;
+		}
+		if (next == 5) return sv ? "Du har tänt alla fem! Jag hör signalerna ända hit." : "All five are back up! We can hear the signals from here.";
+		string[] tips = {"Saltwind, fyren på 70, 62, höjd 12.", "Lantern Marsh, örthuset på 70, 43.", "Frostline, masten på 41, 84, höjd 8.", "Cinder Vault, kranen på 68, 23, höjd 5.", "Sunscar, templet på 43, 72."};
+		return sv ? "Tryck E vid stationen. " + tips[uint(next)] : "Use E at the station. " + signal_hints[uint(next)];
+	}
+	if (topic == "travel") return more ? (sv ? "Följ ett portalljud och tryck E när du står i portalen." : "Track a gate and press E when you're standing inside it.") :
+		(sv ? "Tryck F7 på en säker utpost. Jag är i " + place + ". Du kan också gå genom portaler." : "F7 at a safe outpost. I'm at " + place + ". You can also use portals.");
+	if (topic == "tracker") return sv ? "Ctrl och likamed byter kategori. Bläddra med minus eller likamed. Backsteg startar spårningen. Q vänder dig dit." : "Ctrl equals changes category. Browse with minus and equals. Backspace tracks. Q turns to face it.";
+	if (topic == "help") return more ? (sv ? "J visar uppdragen. Börja med fiskespöet. Fråga var du hittar vass." : "J opens the journal. Start with a rod. Ask where to find reeds.") :
+		(sv ? "X läser platsen, H din hälsa. E samlar, I öppnar väskan. Fråga mig om fiske, resor eller PK." : "X for location, H for health. E gathers, I opens your pack. Ask me about fishing, travel or PK.");
+	return small_talk(topic, voice, b.chats, more, sv, zone);
+}

@@ -97,6 +97,7 @@ void builder_place_structure(ServerCtx@ ctx, PlayerSession@ ps, const string&in 
 	ctx.sync_map_occluders(mi);
 	ctx.objects_dirty = true;
 	if (@ps.account != null) { ps.account.built_count++; ctx.accounts.dirty = true; }
+	journal_award(ctx, ps, TASK_BUILD);
 	ctx.broadcast_obj("add", st);
 	string bsfx = sdef.is_campfire ? "survival/campfire_ignite.ogg" : "builder/build_place.ogg";
 	ctx.broadcast_sfx_3d(mi.slug, "world", bsfx, st.x, st.y, st.z, 0.9, 25.0);

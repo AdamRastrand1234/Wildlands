@@ -1,0 +1,124 @@
+#include "conversation_lines.nvgt"
+#include "small_talk.nvgt"
+
+void clear_background_talk(ServerCtx@ ctx) {
+	for (int i = int(ctx.conversations.length()) - 1; i >= 0; i--) {
+		if (ctx.conversations[uint(i)].ambient) ctx.conversations.remove_at(uint(i));
+	}
+}
+
+void survivor_reply(ServerCtx@ ctx, PlayerSession@ human, const string&in scope, const string&in target, const string&in text, uint64 now) {
+	if (!ctx.offline || @human.account == null || @human.survivor != null || (ctx.talk_level == 0 && scope != "pm")) return;
+	string words = talk_words(text);
+	conversation_language(ctx, words, text);
+	string topic = talk_topic(words);
+	PlayerSession@ bot = conversation_voice(ctx, human, words, topic, scope, target, now);
+	if (@bot == null) return;
+	SurvivorMind@ mind = bot.survivor;
+	bool sv = ctx.swedish_chat;
+	bool follow_up = topic == "more" && now < ctx.last_topic_time + 75000;
+	// Follow-ups can explain something twice, but cannot repeat a trade or order.
+	if (follow_up) {
+		topic = scope == "pm" ? mind.last_topic : ctx.last_topic;
+		if (topic == "share" || topic == "stay" || topic == "follow" || topic == "") topic = "chat";
+	}
+	bool repeat_topic = topic == mind.last_topic && mind.chats > 0;
+	string answer = conversation_answer(ctx, human, bot, topic, follow_up || repeat_topic, sv, now);
+	if (answer == mind.last_answer && topic != "share" && topic != "follow" && topic != "stay") {
+		if (repeat_topic && !follow_up) answer = conversation_answer(ctx, human, bot, topic, false, sv, now);
+		if (answer == mind.last_answer) answer = (sv ? "Fortfarande samma här. " : "Still the same here. ") + answer;
+	}
+	clear_background_talk(ctx);
+	string channel = scope == "pm" ? "pm_in" : scope;
+	uint64 due = now + uint64(600 + clampi(int(answer.length()) * 11, 150, 1650) + random(0, 250));
+	// Preserve conversation order when the player types a second question quickly.
+	for (uint i = 0; i < ctx.conversations.length(); i++) {
+		if (due < ctx.conversations[i].due + 850) due = ctx.conversations[i].due + 850;
+	}
+	queue_talk(ctx, bot, channel, answer, due);
+	mind.chats++;
+	mind.last_topic = topic;
+	mind.last_answer = answer;
+	ctx.quiet_until = due + 13000;
+	ctx.last_topic_time = now;
+	ctx.last_speaker = bot.name;
+	ctx.last_topic = topic;
+	if (scope != "ooc" || ctx.talk_level < 2 || repeat_topic || follow_up) return;
+	// Let another player join a useful thread. PMs always stay one-to-one.
+	string comment;
+	if (topic == "pk") comment = sv ? "Testa spjut först. Räckvidden hjälper om du spelar på ljud." : "Try a spear first. That little bit of extra reach helps when aiming by ear.";
+	else if (topic == "fish" && human.count_item("fishing_rod") > 0) comment = sv ? "Ett tips till. Rör du dig går linan av." : "One more thing. Moving will break the line.";
+	else if (topic == "hello" && mind.chats == 1) comment = sv ? "Hej från %z! Jag är också här." : "Hello from %z! I'm here too.";
+	else if (topic == "music") comment = sv ? "Jag röstar på något med riktigt bra bas." : "My vote's for something with a good bass line.";
+	if (comment != "") {
+		PlayerSession@ second = conversation_voice(ctx, human, "", topic, "ambient", "", now);
+		if (@second != null && @second != @bot)
+			queue_talk(ctx, second, "ooc", comment.replace("%z", ctx.player_map(second).map.name, true), due + 4300, true);
+	}
+}
+
+void start_camp_chat(ServerCtx@ ctx, PlayerSession@ human, uint64 now) {
+	bool sv = ctx.swedish_chat;
+	// Draw without replacement, so an entire set plays before a repeat.
+	if (ctx.scene_bag.length() == 0) {
+		for (uint i = 0; i < camp_chats.length(); i++) ctx.scene_bag.insert_last(int(i));
+	}
+	while (ctx.scene_bag.length() > 0) {
+		uint k = uint(random(0, int(ctx.scene_bag.length()) - 1));
+		if (ctx.scene_bag[k] == ctx.previous_scene && ctx.scene_bag.length() > 1) k = (k + 1) % ctx.scene_bag.length();
+		int index = ctx.scene_bag[k];
+		ctx.scene_bag.remove_at(k);
+		string[] scene = camp_chats[uint(index)];
+		PlayerSession@ a = ctx.find_session_by_name(scene[0]);
+		PlayerSession@ b = ctx.find_session_by_name(scene[1]);
+		if (!survivor_available(human, a, "ambient") || !survivor_available(human, b, "ambient")) continue;
+		ctx.previous_scene = index;
+		queue_talk(ctx, a, "ooc", scene[sv ? 2 : 3], now + 150, true);
+		queue_talk(ctx, b, "ooc", scene[sv ? 4 : 5], now + uint64(random(4800, 7200)), true);
+		return;
+	}
+}
+
+// A survivor who can actually see the player responds to a milestone.
+// Store only a short event cue. The player's text never leaks between channels.
+void survivor_milestone(ServerCtx@ ctx, PlayerSession@ human, int flag) {
+	if (!ctx.offline || ctx.talk_level < 2 || ctx.conversations.length() > 0 || @human.survivor != null) return;
+	PlayerSession@ witness;
+	for (uint i = 0; i < ctx.sessions.length(); i++) {
+		PlayerSession@ other = ctx.sessions[i];
+		if (!survivor_available(human, other, "local")) continue;
+		if (ctx.player_map(human).map.segment_occluded(human.x, human.y, human.z + 1, other.x, other.y, other.z + 1)) continue;
+		@witness = other;
+		break;
+	}
+	if (@witness == null) return;
+	bool sv = ctx.swedish_chat;
+	string msg;
+	if (flag == TASK_FISH) msg = sv ? "Så där ja! Grilla den innan du säljer den så får du mer betalt." : "Nice catch! Grill it before selling for a better price.";
+	if (flag == TASK_ROD) msg = sv ? "Snyggt spö. Jag brukar vänta på det korta klicket efter kastet." : "Nice rod. I wait for the short click after the cast.";
+	if (flag == TASK_BUILD) msg = sv ? "Första bygget! Nu börjar det likna ett läger." : "First build! Starting to look like a camp.";
+	if (flag == TASK_ARENA) msg = sv ? "GG! Grattis till din första seger." : "GG! Congratulations on your first win.";
+	if (flag == TASK_RELAY) msg = sv ? "Alla fem i gång. Det var en rejäl vandring." : "All five online. That was quite a hike.";
+	if (msg != "") queue_talk(ctx, witness, "ooc", msg, ctx.world_ms + 2700, true);
+}
+
+void conversation_tick(ServerCtx@ ctx, PlayerSession@ human, uint64 now) {
+	if (@human == null || !human.authed) return;
+	bool focus = (human.last_hurt > 0 && now < human.last_hurt + 6000) || human.fish_bite > 0 ||
+		(human.duel_opponent != "" && now < human.duel_until_ms) ||
+		(@human.arena != null && ctx.player_map(human).round_end > now);
+	if (ctx.talk_level < 2 || focus) clear_background_talk(ctx);
+	for (int i = int(ctx.conversations.length()) - 1; i >= 0; i--) {
+		PendingTalk@ line = ctx.conversations[uint(i)];
+		if (line.due > now) continue;
+		ctx.conversations.remove_at(uint(i));
+		PlayerSession@ bot = ctx.find_session_by_name(line.speaker);
+		if (ctx.talk_level == 0 && line.scope != "pm_in") continue;
+		if (!survivor_available(human, bot, line.scope)) continue;
+		if (line.scope == "pm_in") human.last_pm_sender = bot.name;
+		chat_send_msg(ctx, human, line.scope, bot.name, bot.rank, line.text);
+	}
+	if (ctx.talk_level < 2 || focus || now < ctx.quiet_until || now < ctx.next_conversation || ctx.conversations.length() > 0) return;
+	ctx.next_conversation = now + uint64(ctx.talk_level == 3 ? random(19000, 33000) : random(48000, 95000));
+	start_camp_chat(ctx, human, now);
+}

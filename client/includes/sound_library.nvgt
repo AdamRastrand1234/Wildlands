@@ -1,6 +1,7 @@
 // The audio library is local to the client. A server can select a known
 // gameplay cue, never a path inside the extra library.
 #include "../../common/sound_refs.nvgt"
+#include "../../common/library_sort.nvgt"
 
 class SoundLibrary {
 	pack_file@ bank; // First bank contains all menu navigation sounds.
@@ -61,7 +62,7 @@ class SoundLibrary {
 		if (@bank == null) mount("../sounds.dat");
 		if (@bank == null) mount("client/sounds.dat");
 		if (@bank == null) return;
-		names.sort_ascending();
+		sort_library_names(names);
 		string[] surfaces = {"grass", "dirt", "stone", "wood", "sand", "water", "carpet", "snow", "ice", "gravel", "metal", "marsh", "mud", "leaves"};
 		for (uint i = 0; i < surfaces.length(); i++) {
 			string material = surfaces[i];
@@ -155,6 +156,61 @@ class SoundLibrary {
 		link("ui/inv_close", "invclose");
 		link("ui/cat_switch", "invcat_change");
 		link("ui/msg_chat", "groupchat");
+		link("builder/beacon_ping", "beacon");
+		link("combat/death", "death_01");
+		link("multi/player_join", "join");
+		link("multi/connect_ok", "login");
+		link("multi/level_up", "levelup");
+		link("ui/msg_pm", "pm");
+		link("ui/msg_ooc", "chat");
+		link("ui/staff_alert", "chatadm");
+		link("ui/sonar_ping", "sonartile");
+		link("ui/track_start", "trackingnew");
+		link("ui/track_ping", "track");
+		link("ui/track_lost", "trackgone");
+		link("ui/track_stop", "tracked");
+		link("ui/error", "error");
+		link("ui/stow", "invput");
+		link("world/coins", "coin");
+		link("music/library_1", "menumus");
+		link("music/library_2", "menumus2");
+		link("music/library_3", "menumus10");
+		link("hands/wood", "drawwood");
+		link("hands/stone", "drawstone");
+		link("hands/iron_ore", "drawmetal");
+		link("hands/berries", "drawberry");
+		link("hands/herbs", "drawleaves");
+		link("hands/raw_meat", "drawmeat");
+		link("hands/cooked_meat", "drawmeat");
+		link("hands/water_flask_empty", "drawwater_boddle");
+		link("hands/water_flask_full", "drawwater");
+		link("hands/bandage", "drawbandaid");
+		link("hands/splint", "drawbranch");
+		link("hands/stone_axe", "drawaxe");
+		link("hands/stone_pickaxe", "drawhammer");
+		link("hands/iron_axe", "drawaxe");
+		link("hands/spear", "drawspear");
+		link("hands/wooden_bow", "drawbow");
+		link("hands/arrow", "drawarrow");
+		link("hands/reeds", "drawleaves");
+		link("hands/shell", "drawoyster");
+		link("hands/crystal", "drawlarge_crystal_fragment");
+		link("hands/fruit", "drawapple");
+		link("hands/raw_fish", "drawfish");
+		link("hands/cooked_fish", "drawfish");
+		link("hands/smoked_meat", "drawmeat");
+		link("hands/hot_stew", "drawbowl");
+		link("hands/tea", "drawcup");
+		link("hands/reed_wrap", "drawbandaid");
+		link("hands/fishing_rod", "drawfishing_pole");
+		link("hands/iron_sword", "drawsword");
+		link("hands/crystal_spear", "drawlance");
+		link("hands/winter_coat", "drawjacket");
+		link("hands/iron_vest", "drawwaterproof_vest");
+		link("hands/campfire_kit", "drawflint");
+		link("hands/craft_bench_kit", "drawhammer");
+		link("hands/chest_kit", "drawwoodbox");
+		link("hands/beacon_kit", "drawbell");
 		menus = true;
 		string[] menu_cues = {"menumove", "menuopen", "menuselect", "menuedge", "menuwrap", "menuvolta2", "invclose"};
 		for (uint i = 0; i < menu_cues.length(); i++)

@@ -63,6 +63,7 @@ class AudioEngine {
 	sound@ menu_bgm = null;
 	float menu_bgm_gain = 0.0f;
 	bool menu_bgm_target = false;
+	int menu_theme = 0;
 
 	sound@ amb_curr = null;
 	sound@ amb_prev = null;
@@ -129,7 +130,14 @@ class AudioEngine {
 
 	void apply_profile(ClientProfile@ prof) {
 		if (@prof == null) return;
+		bool changed = g_library.enabled != prof.use_sound_pack || menu_theme != prof.menu_theme;
 		g_library.enabled = prof.use_sound_pack;
+		menu_theme = prof.menu_theme;
+		if (changed && menu_bgm_target) {
+			if (@menu_bgm != null) menu_bgm.stop();
+			@menu_bgm = null;
+			set_menu_music(true);
+		}
 		cached_layer_pct = prof.layer_pct;
 		g_duck_enabled = prof.speech_ducking;
 		apply_speech_prefs(prof.use_sr, prof.tts_rate, prof.layer_pct[LAYER_SPEECH], prof.tts_voice_name);
@@ -257,20 +265,18 @@ class AudioEngine {
 	void set_menu_music(bool enabled) {
 		menu_bgm_target = enabled;
 		if (g_audio_silent) return;
-		if (enabled && @menu_bgm == null) {
-			string full = sfx_path("music/menu_theme.ogg");
-			if (file_exists(full)) {
-				@menu_bgm = sound();
-				if (menu_bgm.load(full)) {
-					menu_bgm.set_mixer(mix_music);
-					menu_bgm.volume = -100.0f;
-					menu_bgm.play_looped();
-					menu_bgm_gain = 0.05f;
-				} else {
-					@menu_bgm = null;
-				}
-			}
-		}
+		if (!enabled || menu_theme == 4 || @menu_bgm != null) return;
+		pack_file@ source;
+		string cue = menu_theme == 0 ? "music/menu_theme.ogg" : "music/library_" + menu_theme + ".ogg";
+		string path = resolve_cue(cue, source);
+		if (path == "") return;
+		sound track;
+		if (!track.stream(path, source)) return;
+		@menu_bgm = track;
+		menu_bgm.set_mixer(mix_music);
+		menu_bgm.volume = -100.0f;
+		menu_bgm.play_looped();
+		menu_bgm_gain = 0.05f;
 	}
 
 	void set_map(WorldMap@ m) {

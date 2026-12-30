@@ -1,0 +1,325 @@
+#pragma console
+#include "../client/includes/menus.nvgt"
+
+// Drive the same local game, command parser and network client as the exe.
+// Advance the session timer instead of sleeping through each arena round.
+ClientProfile profile;
+NetClient client;
+ServerCtx@ ctx;
+PlayerSession@ hero;
+uint64 now = 0;
+
+string last_line(uint channel) {
+	message_buffer@ b = buffers[channel];
+	return b.lines.length() > 0 ? b.lines[b.lines.length() - 1].text : "";
+}
+
+void expect(bool ok, const string&in label) {
+	if (ok) return;
+	println("FAIL " + now + " " + label);
+	if (@hero != null) {
+		println(hero.current_map + " (" + hero.x + ", " + hero.y + ", " + hero.z + ") hp " + hero.hp);
+		for (int i = int(all_lines.length()) - 1; i >= 0 && i + 6 >= int(all_lines.length()); i--) println(all_lines[uint(i)].text);
+	}
+	exit(1);
+}
+
+void advance(uint ms) {
+	uint64 end = now + ms;
+	do {
+		now += TICK_MS;
+		client.offline.elapsed.force(now);
+		client.pump();
+	} while (now < end);
+}
+
+void send(const string&in cmd) {
+	client.send_control(cmd);
+	client.pump();
+}
+
+void travel(const string&in slug) {
+	advance(2700);
+	send("EXP|travel|" + slug);
+	advance(200);
+	expect(client.current_map_slug == slug && hero.current_map == slug, "Travel to " + slug);
+	expect(at_outpost(ctx, hero), "Safe landing on " + slug);
+}
+
+void check_chat_editor() {
+	ChatLine input;
+	input.set("Hej, åäö 🎣");
+	expect(input.erase(true) == "🎣" && input.value == "Hej, åäö ", "Erase one emoji");
+	input.move_cursor(true, false);
+	expect(input.erase(true) == "ö", "Backspace respects Swedish letters");
+	input.move_cursor(true, true);
+	expect(input.current() == "å" && input.erase(false) == "å", "Move by word and delete");
+	expect(input.insert("Ö") && input.value == "Hej, Öä ", "Insert at cursor");
+	expect(strip_control_chars("hejå", 4) == "hej", "Limit at UTF-8 boundary");
+	expect(strip_control_chars("a\tå\rÖ\n🎣", 9) == "aåÖ🎣", "Control filtering");
+}
+
+void check_social() {
+	client.request_who(false);
+	advance(150);
+	expect(client.who_list.length() == 18 && client.who_list[1].zone.find("(bot)") >= 0, "Roster shows 17 marked bots");
+	expect(g_tracker.collect(client, TRK_CAT_PLAYERS).length() == 2, "Two local survivors");
+	g_tracker.nearest(client, TRK_CAT_PLAYERS);
+	TrackerTarget@ close = g_tracker.selected(client);
+	expect(@close != null && close.dist < 10, "Track a real moving player");
+	g_tracker.face(client);
+	expect(hero.facing == round_deg(bearing_to(hero.x, hero.y, close.x, close.y)), "Face the selected target");
+	g_tracker.stop_tracking();
+	send_ooc_line(client, "Mira, var finns vass?");
+	client.pump();
+	expect(last_line(BUF_OOC).find("Player") >= 0 && ctx.conversations.length() > 0, "OOC echo before response");
+	advance(3200);
+	expect(last_line(BUF_OOC).find("Mira") >= 0 && last_line(BUF_OOC).find("Vass") >= 0, "Swedish location answer");
+	println(last_line(BUF_OOC));
+	chat_dispatch_line(client, "/ooc Hur gör jag ett fiskespö?");
+	advance(3200);
+	expect(last_line(BUF_OOC).find("två vass") >= 0, "Recipe reply");
+	chat_dispatch_line(client, "/pm Mira where is the water?");
+	advance(3300);
+	expect(client.last_pm_sender == "Mira" && last_line(BUF_PM).find("Water") >= 0, "Private English answer to sender");
+	uint messages = buffers[BUF_OOC].lines.length();
+	chat_dispatch_line(client, "/r tack!");
+	advance(3300);
+	expect(buffers[BUF_OOC].lines.length() == messages && last_line(BUF_PM).find("PM from Mira") >= 0, "No private messages leak into OOC");
+	send_ooc_line(client, "Mira, hej!");
+	send("SOCIAL|block|Mira");
+	messages = buffers[BUF_OOC].lines.length();
+	advance(4200);
+	expect(buffers[BUF_OOC].lines.length() == messages, "Blocking cancels a queued reply");
+	send("SOCIAL|unblock|Mira");
+	chat_dispatch_line(client, "/follow Mira");
+	PlayerSession@ guide = ctx.find_session_by_name("Mira");
+	advance(6500);
+	expect(guide.survivor.follows == hero.name && get_2d_distance(hero.x, hero.y, guide.x, guide.y) < 3, "Companion comes to player");
+	chat_dispatch_line(client, "/stay Mira");
+	expect(guide.survivor.follows == "", "Companion dismissed");
+	ctx.next_conversation = now;
+	ctx.quiet_until = 0;
+	clear_background_talk(ctx);
+	messages = buffers[BUF_OOC].lines.length();
+	advance(8000);
+	expect(buffers[BUF_OOC].lines.length() >= messages + 2, "Two bots hold a conversation");
+	profile.bot_talk = 0;
+	client.apply_offline_settings(profile);
+	send_ooc_line(client, "Mira hej");
+	advance(3200);
+	expect(last_line(BUF_OOC).find("Player") >= 0 && ctx.conversations.length() == 0, "Quiet mode suppresses public replies");
+	profile.bot_talk = 2;
+	client.apply_offline_settings(profile);
+	println("PASS OOC, PM, follow, block, quiet and ambient conversation");
+}
+
+void check_survival() {
+	MapInstance@ mi = ctx.player_map(hero);
+	int balance = client.coins;
+	send("EXP|trade|buy|winter_coat|1");
+	expect(client.coins == balance && hero.count_item("winter_coat") == 0, "No unearned inventory");
+	send("EXP|trade|buy|wood|2");
+	expect(client.coins == balance - 4, "Buy two wood");
+	advance(250);
+	int wood = hero.count_item("wood");
+	send("EXP|trade|sell|wood|20");
+	expect(hero.count_item("wood") == wood && client.coins == balance - 4, "Atomic failed sale");
+	send("EXP|trade|sell|wood|1");
+	expect(hero.count_item("wood") == wood - 1 && (client.journal & TASK_TRADE) != 0, "Trade/journal");
+	// Survivors may already have defeated an animal and left loot elsewhere.
+	uint loose_items = mi.drops.length();
+	send("EXP|give|-|wood|1");
+	expect(mi.drops.length() == loose_items + 1 && hero.count_item("wood") == wood - 2, "Drop one wood");
+	send("ACT|interact");
+	expect(mi.drops.length() == loose_items && hero.count_item("wood") == wood - 1, "Recover drop");
+	hero.x = 49; hero.y = 40;
+	advance(800);
+	send("ACT|interact");
+	expect(hero.count_item("reeds") >= 2, "Gather reeds at stream");
+	hero.x = 54; hero.y = 41;
+	advance(800);
+	send("ACT|interact");
+	expect(hero.count_item("wood") >= 2, "Gather driftwood at stream");
+	send("ACT|craft|r_rod");
+	expect((client.journal & TASK_ROD) != 0 && client.count_inv("fishing_rod") == 1, "Craft rod");
+	for (uint i = 0; i < client.inv.length(); i++) {
+		if (client.inv[i].id == "fishing_rod") send("ACT|assign_hand|left|" + i);
+	}
+	if (client.active_hand != 1) send("ACT|hand|1");
+	send("ACT|use_hand");
+	expect(hero.fish_bite > now, "Cast rod");
+	advance(150);
+	send("ACT|use_hand");
+	expect(hero.fish_bite == 0 && hero.count_item("raw_fish") == 0, "Early reel");
+	send("ACT|use_hand");
+	hero.x = 55;
+	advance(300);
+	expect(hero.fish_bite == 0, "Walking cancels fishing");
+	hero.x = 54;
+	send("ACT|use_hand");
+	advance(uint(hero.fish_bite - now + 100));
+	expect(hero.fish_alert, "Bite cue");
+	send("ACT|use_hand");
+	expect((client.journal & TASK_FISH) != 0 && client.fish_caught >= 1, "Land a fish");
+	send("ACT|craft|r_fish");
+	expect(hero.count_item("cooked_fish") == 0, "Requires fire");
+	hero.x = 50; hero.y = 50;
+	advance(950);
+	send("ACT|craft|r_fish");
+	expect((client.journal & TASK_COOK) != 0 && client.count_inv("cooked_fish") == 1, "Cook fish at hearth");
+	println("PASS trade, inventory, gathering, fishing and cooking");
+}
+
+void walk_trail(bool back) {
+	g_tracker.start_trail(client, back);
+	expect(g_tracker.trail.length() > 0, "Start a guided trail");
+	uint64 deadline = now + 60000;
+	string active;
+	while (g_tracker.active_id != "" && now < deadline) {
+		TrackerTarget@ rt = g_tracker.selected(client);
+		expect(@rt != null, "Landmark in range on the current map");
+		active = rt.label;
+		if (get_2d_distance(client.my_x, client.my_y, rt.x, rt.y) < 0.1) {
+			uint action = abs(rt.z - client.my_z) < 0.1 ? 0 : (rt.z > client.my_z ? IN_CLIMB_UP : IN_CLIMB_DOWN);
+			client.send_input(action, client.my_facing);
+		} else {
+			client.send_input(IN_FWD, round_deg(bearing_to(client.my_x, client.my_y, rt.x, rt.y)));
+		}
+		advance(40);
+		g_tracker.refresh_timer.force(60);
+		g_tracker.tick(client);
+	}
+	client.send_input(0, client.my_facing);
+	advance(200);
+	expect(now < deadline, "Reach trail stop " + active);
+}
+
+void check_trails() {
+	for (uint i = 1; i <= 5; i++) {
+		travel(outpost_ids[i]);
+		// Isolate geometry and guidance from random wildlife damage.
+		MapInstance@ mi = ctx.player_map(hero);
+		mi.mobs.resize(0);
+		mi.map.animal_spawns.resize(0);
+		walk_trail(false);
+		send("ACT|interact");
+		expect((client.journal & (1 << (i - 1))) != 0, "Restore " + task_names[i - 1]);
+		int balance = client.coins;
+		advance(800);
+		send("ACT|interact");
+		expect(client.coins == balance, "Single award for signal");
+		if (!mi.map.is_safe_at(hero.x, hero.y, hero.z)) {
+			send("EXP|travel|wildlands_valley");
+			expect(hero.current_map == mi.slug, "No travel from outside safe zone");
+		}
+		walk_trail(true);
+		expect(at_outpost(ctx, hero), "Find the return route");
+		println("PASS on foot, outbound and return, " + mi.slug);
+	}
+	expect((client.journal & TASK_RELAY) != 0, "Five signals unlock the final reward");
+	travel("skywatch_citadel");
+	travel("wildlands_valley");
+}
+
+void check_arenas() {
+	int qty = hero.count_item("cooked_fish");
+	string hand = client.left_hand_id;
+	for (uint i = 0; i < arena_ids.length(); i++) {
+		advance(3000);
+		double x = hero.x, y = hero.y;
+		hero.hp = 80;
+		send("PK|join|" + arena_ids[i]);
+		advance(180);
+		MapInstance@ mi = ctx.player_map(hero);
+		expect(mi.slug == arena_ids[i] && mi.round_end > now && @hero.arena != null, "Enter " + arena_ids[i]);
+		expect(hero.hp == 100 && hero.arena.protected_until_ms > now, "Spawn protection");
+		send("ACT|hand|2");
+		send("ACT|attack");
+		expect(hero.arena.arrows == 11 && hero.arena.protected_until_ms == 0, "Arena arrows and attack remove protection");
+		send("PK|equip|3");
+		expect(hero.arena.weapon == "spear", "Arena spear");
+		send("ACT|hand|1");
+		expect(hero.arena.weapon == "iron_sword", "Arena sword");
+		send("EXP|give|-|cooked_fish|1");
+		expect(hero.count_item("cooked_fish") == qty && mi.drops.length() == 0, "Backpack locked");
+		send("PK|status");
+		expect(last_line(BUF_GAME).find("11 arrows") >= 0, "Spoken scoreboard");
+		int points = 0;
+		uint64 end = now + 60000;
+		while (points == 0 && now < end) {
+			advance(1000);
+			for (uint j = 0; j < ctx.sessions.length(); j++) {
+				PlayerSession@ rival = ctx.sessions[j];
+				if (arena_member(rival, mi) && @rival.survivor != null) points += rival.arena.score;
+			}
+		}
+		expect(points > 0, "Autonomous opponents score within 60 seconds");
+		println("PASS " + mi.map.name + " bot score after " + ((now + 60000 - end) / 1000) + " s");
+		// Finish the match through a real hit, forcing a deterministic
+		// one-hit endgame after observing a full-speed bot fight.
+		if (i == 0) {
+			PlayerSession@ opponent = ctx.find_session_by_name("Kite");
+			hero.facing = 0; hero.x = 20; hero.y = 5;
+			hero.arena.score = PK_LIMIT - 1;
+			hero.arena.protected_until_ms = 0;
+			opponent.x = 20; opponent.y = 6; opponent.hp = 1;
+			opponent.arena.protected_until_ms = 0;
+			send("ACT|attack");
+			expect(client.pk_wins == 1 && (client.journal & TASK_ARENA) != 0 && mi.round_restart > now, "Win with last attack");
+			advance(12100);
+			expect(hero.arena.score == 0 && hero.arena.arrows == 12 && hero.hp == 100 && mi.round_end > now, "Reset round");
+		}
+		send("PK|leave");
+		expect(hero.current_map == "wildlands_valley" && hero.x == x && hero.y == y && hero.hp == 80, "Restore original character");
+		expect(client.left_hand_id == hand && client.count_inv("cooked_fish") == qty, "Restore inventory");
+	}
+	advance(3000);
+	send("PK|join|dune_watch");
+	advance(220);
+	expect(@hero.arena != null, "Re-enter arena");
+	int flags = client.journal, coins = client.coins;
+	@ctx = null;
+	@hero = null;
+	client.disconnect_clean();
+	expect(client.start_offline(profile), "Reload interrupted match");
+	@ctx = client.offline.ctx;
+	@hero = client.offline.player;
+	client.offline.elapsed.pause();
+	now = client.offline.elapsed.elapsed;
+	advance(250);
+	expect(hero.current_map == "wildlands_valley" && @hero.arena == null, "Resume outside arena");
+	expect(client.journal == flags && client.coins == coins && client.pk_wins == 1 && client.fish_caught >= 1, "Saved progression");
+	expect(client.count_inv("cooked_fish") == qty && client.left_hand_id == hand, "Arena loadout never saved");
+	println("PASS arena exit, progression and safe recovery after closing in a match");
+}
+
+void main() {
+	init_catalog();
+	check_chat_editor();
+	profile.dir_override = "_tmp_expeditions_" + TIME_STAMP + "_" + random(1, 99999);
+	expect(!directory_exists(profile.app_dir()), "Use fresh world");
+	g_audio.init(true, profile);
+	buffers_init();
+	profile.bot_skill = 1;
+	expect(client.start_offline(profile), "Open offline");
+	@ctx = client.offline.ctx;
+	@hero = client.offline.player;
+	client.offline.elapsed.pause();
+	now = client.offline.elapsed.elapsed;
+	advance(250);
+	expect(@client.net == null && @ctx.net == null && client.expeditions && client.coins == 12 && ctx.maps.length() == 11, "Offline data and capabilities");
+	check_social();
+	check_survival();
+	check_trails();
+	check_arenas();
+	client.disconnect_clean();
+	@ctx = null;
+	@hero = null;
+	string dir = profile.app_dir() + "/offline";
+	string[]@ files = find_files(dir + "/*");
+	for (uint i = 0; i < files.length(); i++) file_delete(dir + "/" + files[i]);
+	directory_delete(dir);
+	directory_delete(profile.app_dir());
+	println("PASS expedition simulation");
+}

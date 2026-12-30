@@ -7,12 +7,11 @@
 ServerCtx g_srv;
 
 void parse_cli_args(ServerCtx@ ctx) {
-	string raw = COMMAND_LINE;
-	string[]@ tok = split_keep_empty(raw.trim_whitespace(), " ");
-	for (uint i = 0; i < tok.length(); i++) {
+	// Keep quoted profile and data paths as one argument.
+	string[] tok = ARGS;
+	for (uint i = 1; i < tok.length(); i++) {
 		string arg = tok[i].trim_whitespace();
 		if (arg.length() == 0) continue;
-		if (i == 0 && (arg.ends_with(".exe") || arg.ends_with(".nvgt"))) continue;
 		if (arg == "--") continue;
 		if (arg == "--headless") { ctx.headless = true; continue; }
 		if (arg == "--test-mode") { ctx.test_mode = true; ctx.allow_guests = true; continue; }
@@ -52,7 +51,7 @@ void parse_cli_args(ServerCtx@ ctx) {
 
 string build_restart_cmdline(ServerCtx@ ctx) {
 	string args = "--port " + ctx.port + " --bind-delay-ms 1000 --bots " + ctx.target_bots;
-	args += " --data-dir " + ctx.data_dir + " --maps-dir " + ctx.maps_dir + " --map " + ctx.active_map_path;
+	args += " --data-dir \"" + ctx.data_dir + "\" --maps-dir \"" + ctx.maps_dir + "\" --map \"" + ctx.active_map_path + "\"";
 	if (ctx.headless) args += " --headless";
 	if (ctx.test_mode) args += " --test-mode";
 	else if (ctx.allow_guests) args += " --allow-guests";
@@ -78,7 +77,8 @@ void main() {
 		g_srv.data_dir = "../" + g_srv.data_dir;
 	}
 	if (!directory_exists(g_srv.data_dir)) directory_create(g_srv.data_dir);
-	if (g_srv.test_mode) g_srv.logger.log_path = g_srv.data_dir + "/server.log";
+	if (g_srv.test_mode || (g_srv.data_dir != "data" && g_srv.data_dir != "server/data"))
+		g_srv.logger.log_path = g_srv.data_dir + "/server.log";
 	g_srv.logger.init(g_srv.port, g_srv.headless);
 
 	if (g_srv.bind_delay_ms > 0) {

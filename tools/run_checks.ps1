@@ -5,42 +5,42 @@ param([string]$Nvgt = "C:\nvgt\nvgt.exe")
 
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
-Set-Location $Root
-
 $TmpData = Join-Path $Root "tools\_tmp_net_test"
+$TmpCliSmoke = Join-Path $Root "tools\_tmp_game profile"
+$TmpProd = Join-Path $Root "tools\_tmp_prod_srv"
 $TestPort = 7199
 $ServerProc = $null
 
-function Cleanup-Harness {
-    if ($null -ne $script:ServerProc -and -not $script:ServerProc.HasExited) {
-        try {
-            Stop-Process -Id $script:ServerProc.Id -Force -ErrorAction SilentlyContinue
-            Start-Sleep -Milliseconds 150
-        } catch {}
+# Only clean named, freshly created test directories inside this checkout.
+$TestPaths = @($TmpData, $TmpCliSmoke, $TmpProd)
+foreach ($name in @("_tmp_client_e2e_prof", "_tmp_auth_test", "_tmp_profile_test", "_tmp_offline_test")) {
+    $TestPaths += Join-Path $PSScriptRoot $name
+}
+foreach ($path in $TestPaths) {
+    if (Test-Path -LiteralPath $path) { throw "Test directory already in use: $path" }
+}
+
+function Clear-TestProfiles {
+    foreach ($path in $TestPaths) {
+        if (!(Test-Path -LiteralPath $path)) { continue }
+        $dir = Get-Item -LiteralPath $path -Force
+        if (!$dir.PSIsContainer -or $dir.Parent.FullName -ne $PSScriptRoot -or $dir.Name -notlike "_tmp_*" -or
+            ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw "Unexpected test path $path"
+        }
+        Remove-Item -LiteralPath $dir.FullName -Recurse -Force
     }
-    if (Test-Path $TmpData) {
-        Remove-Item -Path $TmpData -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+function Invoke-ClientSmoke {
+    param([string]$Path, [string[]]$Options)
+    $arguments = @("--smoke-test", "--profile-dir", ('"' + $TmpCliSmoke + '"')) + $Options
+    $proc = Start-Process -FilePath $Path -ArgumentList $arguments -WorkingDirectory $Root -WindowStyle Hidden -PassThru
+    if (!$proc.WaitForExit(30000)) {
+        Stop-Process -InputObject $proc -Force
+        throw "Timed out testing $Path"
     }
-    $TmpProf = Join-Path $Root "tools\_tmp_profile_test"
-    if (Test-Path $TmpProf) {
-        Remove-Item -Path $TmpProf -Recurse -Force -ErrorAction SilentlyContinue
-    }
-    $TmpNestedTools = Join-Path $Root "tools\tools"
-    if (Test-Path $TmpNestedTools) {
-        Remove-Item -Path $TmpNestedTools -Recurse -Force -ErrorAction SilentlyContinue
-    }
-    $TmpCliSmoke = Join-Path $Root "tools\_tmp_cli_smoke"
-    if (Test-Path $TmpCliSmoke) {
-        Remove-Item -Path $TmpCliSmoke -Recurse -Force -ErrorAction SilentlyContinue
-    }
-    $TmpProdData = Join-Path $Root "tools\_tmp_prod_srv"
-    if (Test-Path $TmpProdData) {
-        Remove-Item -Path $TmpProdData -Recurse -Force -ErrorAction SilentlyContinue
-    }
-    $TmpProfE2E = Join-Path $Root "tools\_tmp_client_e2e_prof"
-    if (Test-Path $TmpProfE2E) {
-        Remove-Item -Path $TmpProfE2E -Recurse -Force -ErrorAction SilentlyContinue
-    }
+    if ($proc.ExitCode -ne 0) { throw "Failed testing $Path (exit $($proc.ExitCode))" }
 }
 
 function Build-GameBinary([string]$Name) {
@@ -62,7 +62,7 @@ function Start-TestServer {
     $srvExe = Join-Path $Root "server\server.exe"
     $useMaps = if ($MapsDir.Length -gt 0) { $MapsDir } else { Join-Path $Root "server\maps" }
     $primaryMap = Join-Path $useMaps "wildlands_valley.map"
-    $args = @("--headless", "--port", "$Port", "--data-dir", $DataDir, "--maps-dir", $useMaps, "--map", $primaryMap, "--bots", "1")
+    $args = @("--headless", "--port", "$Port", "--data-dir", ('"' + $DataDir + '"'), "--maps-dir", ('"' + $useMaps + '"'), "--map", ('"' + $primaryMap + '"'), "--bots", "1")
     if (-not $ProdMode) { $args = @("--test-mode") + $args }
     $script:ServerProc = Start-Process -FilePath $srvExe -ArgumentList $args -WorkingDirectory $Root -PassThru -WindowStyle Hidden
     $deadline = (Get-Date).AddSeconds(3)
@@ -82,27 +82,27 @@ function Stop-TestServer {
     $script:ServerProc = $null
 }
 
+Push-Location -LiteralPath $Root
 try {
     Write-Host "=== 1. Offline Unit Checks ==="
-    foreach ($chk in @("tools\common_check.nvgt", "tools\map_check.nvgt", "tools\auth_check.nvgt", "tools\asset_check.nvgt", "tools\client_profile_check.nvgt", "tools\offline_check.nvgt")) {
+    foreach ($chk in @("tools\common_check.nvgt", "tools\map_check.nvgt", "tools\auth_check.nvgt", "tools\asset_check.nvgt", "tools\client_profile_check.nvgt", "tools\offline_check.nvgt", "tools\expedition_check.nvgt")) {
         Write-Host "Running $chk..."
         & $Nvgt $chk
         if ($LASTEXITCODE -ne 0) { throw "Check failed: $chk (exit $LASTEXITCODE)" }
     }
 
+    & $Nvgt "tools\sound_pack_check.nvgt" -- --full
+    if ($LASTEXITCODE -ne 0) { throw "Sound library verification failed" }
+
     Write-Host "`n=== 2. Compile Server & Client Binaries ==="
     Build-GameBinary server
     Build-GameBinary client
     Copy-Item -LiteralPath "client\client.exe" -Destination "Wildlands.exe" -Force
-    $TmpCliSmoke = Join-Path $Root "tools\_tmp_cli_smoke"
     Write-Host "Running standalone Wildlands.exe before starting any server..."
-    $solo = Start-Process -FilePath (Join-Path $Root "Wildlands.exe") -ArgumentList "--headless","--smoke-test","--offline","--profile-dir",$TmpCliSmoke -WindowStyle Hidden -PassThru -Wait
-    if ($solo.ExitCode -ne 0 -or !(Test-Path "$TmpCliSmoke\offline\accounts.dat")) {
-        throw "Offline game smoke test failed (exit $($solo.ExitCode))"
-    }
+    Invoke-ClientSmoke -Path (Join-Path $Root "Wildlands.exe") -Options @("--headless", "--offline")
+    if (!(Test-Path -LiteralPath "$TmpCliSmoke\offline\accounts.dat")) { throw "No offline save was created" }
 
-    Write-Host "`n=== 3. E2E Network Integration (Phase 1: Handshake, Auth, World, Verticality, Multi-Map, Builder F8, Staff F9) ==="
-    if (Test-Path $TmpData) { Remove-Item -Path $TmpData -Recurse -Force }
+    Write-Host "`n=== 3. Dedicated Server and Multi-Client Checks ==="
     New-Item -ItemType Directory -Path $TmpData -Force | Out-Null
     $TmpMaps = Join-Path $TmpData "maps"
     New-Item -ItemType Directory -Path $TmpMaps -Force | Out-Null
@@ -129,20 +129,15 @@ try {
     $script:ServerProc = $null
 
     Start-TestServer -MapsDir $TmpMaps
-    $TmpCliSmoke = Join-Path $Root "tools\_tmp_cli_smoke"
     $cliExe = Join-Path $Root "client\client.exe"
     Write-Host "Running live compiled client.exe E2E smoke test..."
-    $cp = Start-Process -FilePath $cliExe -ArgumentList "--headless","--smoke-test","--host","127.0.0.1","--port","$TestPort","--profile-dir",$TmpCliSmoke -PassThru -Wait
-    if ($cp.ExitCode -ne 0) { throw "client.exe headless network smoke test failed (exit $($cp.ExitCode))" }
+    Invoke-ClientSmoke -Path $cliExe -Options @("--headless", "--host", "127.0.0.1", "--port", "$TestPort")
 
-    Write-Host "Running compiled client.exe windowed & audio init smoke test..."
-    $cpw = Start-Process -FilePath $cliExe -ArgumentList "--smoke-test","--profile-dir",$TmpCliSmoke -PassThru -Wait
-    if ($cpw.ExitCode -ne 0) { throw "client.exe windowed/audio smoke test failed (exit $($cpw.ExitCode))" }
+    Write-Host "Running compiled client.exe offline audio test..."
+    Invoke-ClientSmoke -Path $cliExe -Options @("--offline")
     Stop-TestServer
 
     Write-Host "`n=== 5. Client E2E + 18s Form Keepalive Regression Check (Production Mode Server) ==="
-    $TmpProd = Join-Path $Root "tools\_tmp_prod_srv"
-    if (Test-Path $TmpProd) { Remove-Item -Path $TmpProd -Recurse -Force }
     New-Item -ItemType Directory -Path $TmpProd -Force | Out-Null
     Copy-Item "server\data\motd.txt" (Join-Path $TmpProd "motd.txt") -Force
     Copy-Item "server\data\changelog.txt" (Join-Path $TmpProd "changelog.txt") -Force
@@ -154,6 +149,15 @@ try {
     Stop-TestServer
 
     Write-Host "`n=== ALL CHECKS PASSED ==="
+} catch {
+    if ($null -ne $script:ServerProc -and $script:ServerProc.HasExited) { Write-Host "Test server exited with $($script:ServerProc.ExitCode)" }
+    foreach ($tmp in @($TmpData, $TmpProd)) {
+        $log = Join-Path $tmp "server.log"
+        if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 10 }
+    }
+    throw
 } finally {
-    Cleanup-Harness
+    Stop-TestServer
+    Pop-Location
+    Clear-TestProfiles
 }

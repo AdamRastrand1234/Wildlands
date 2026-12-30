@@ -33,9 +33,8 @@ string key_code_name(int kc) {
 	if (kc >= KEY_A && kc <= KEY_Z) {
 		return ascii_to_character(uint8(65 + (kc - KEY_A)));
 	}
-	if (kc >= KEY_0 && kc <= KEY_9) {
-		return "" + (kc - KEY_0);
-	}
+	if (kc == KEY_0) return "0";
+	if (kc >= KEY_1 && kc <= KEY_9) return "" + (1 + kc - KEY_1);
 	if (kc >= KEY_F1 && kc <= KEY_F12) {
 		return "F" + (1 + (kc - KEY_F1));
 	}
@@ -83,6 +82,8 @@ class ClientProfile {
 	bool speech_ducking = true;
 	bool beacons_enabled = true;
 	bool use_sound_pack = true;
+	int menu_theme = 0;
+	int bot_talk = 2, bot_language = 0, bot_skill = 1;
 	bool tutorial_done = false;
 	string custom_host = "127.0.0.1";
 	uint16 custom_port = DEFAULT_PORT;
@@ -112,6 +113,8 @@ class ClientProfile {
 		speech_ducking = true;
 		beacons_enabled = true;
 		use_sound_pack = true;
+		menu_theme = 0;
+		bot_talk = 2; bot_language = 0; bot_skill = 1;
 		tutorial_done = false;
 		custom_host = "127.0.0.1";
 		custom_port = DEFAULT_PORT;
@@ -150,6 +153,16 @@ class ClientProfile {
 		keybinds.insert_last(KeyBind("lock", "Lock or Unlock Door or Chest", KEY_L));
 		keybinds.insert_last(KeyBind("repair", "Repair Nearby Structure", KEY_R));
 		keybinds.insert_last(KeyBind("chat", "Open Chat Input", KEY_SLASH));
+		keybinds.insert_last(KeyBind("ooc", "Out of Character Chat, Shift for Latest", KEY_Y));
+		keybinds.insert_last(KeyBind("expeditions", "Expeditions, Trading and PK Arenas", KEY_F7));
+		keybinds.insert_last(KeyBind("journal", "Field Journal", KEY_J));
+		keybinds.insert_last(KeyBind("landmarks", "Map Landmarks and Directions", KEY_M));
+		keybinds.insert_last(KeyBind("target", "Track Nearest Player, Shift for Animal", KEY_T));
+		keybinds.insert_last(KeyBind("face", "Face Target", KEY_Q));
+		keybinds.insert_last(KeyBind("score", "Arena Score or Field Summary", KEY_TAB));
+		keybinds.insert_last(KeyBind("hand_left", "Left Hand or Arena Sword", KEY_1));
+		keybinds.insert_last(KeyBind("hand_right", "Right Hand or Arena Bow", KEY_2));
+		keybinds.insert_last(KeyBind("spear", "Arena Spear", KEY_3));
 		keybinds.insert_last(KeyBind("who", "Who Is Online (All Players)", KEY_F1));
 		keybinds.insert_last(KeyBind("uptime", "Server Uptime", KEY_F2));
 		keybinds.insert_last(KeyBind("ping", "Ping Latency", KEY_F3));
@@ -263,6 +276,10 @@ class ClientProfile {
 		speech_ducking = safe_int(cfg.get_string("audio", "ducking", "1"), 0, 1, 1) == 1;
 		beacons_enabled = safe_int(cfg.get_string("audio", "beacons", "1"), 0, 1, 1) == 1;
 		use_sound_pack = cfg.get_string("audio", "sound_pack", "1") != "0";
+		menu_theme = safe_int(cfg.get_string("audio", "menu_theme", "0"), 0, 4, 0);
+		bot_talk = safe_int(cfg.get_string("survivors", "chat", "2"), 0, 3, 2);
+		bot_language = safe_int(cfg.get_string("survivors", "language", "0"), 0, 2, 0);
+		bot_skill = safe_int(cfg.get_string("survivors", "skill", "1"), 0, 2, 1);
 		use_sr = safe_int(cfg.get_string("speech", "use_sr", "1"), 0, 1, 1) == 1;
 		tts_rate = safe_int(cfg.get_string("speech", "rate", "2"), -10, 10, 2);
 		tts_voice_name = cfg.get_string("speech", "voice", "");
@@ -327,6 +344,10 @@ class ClientProfile {
 		ini_put(cfg, "audio", "ducking", speech_ducking ? "1" : "0");
 		ini_put(cfg, "audio", "beacons", beacons_enabled ? "1" : "0");
 		ini_put(cfg, "audio", "sound_pack", use_sound_pack ? "1" : "0");
+		ini_put(cfg, "audio", "menu_theme", "" + menu_theme);
+		ini_put(cfg, "survivors", "chat", "" + bot_talk);
+		ini_put(cfg, "survivors", "language", "" + bot_language);
+		ini_put(cfg, "survivors", "skill", "" + bot_skill);
 		ini_put(cfg, "speech", "use_sr", use_sr ? "1" : "0");
 		ini_put(cfg, "speech", "rate", "" + tts_rate);
 		ini_put(cfg, "speech", "voice", tts_voice_name);

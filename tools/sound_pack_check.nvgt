@@ -23,6 +23,10 @@ void main() {
 	if (ARGS.length() < 2 || ARGS[1] != "--full") return;
 	g_library.enabled = true;
 	sound_check(@g_library.bank != null && g_library.menus, "full pack and menu sounds");
+	sound_check(g_library.names.length() == 7985, "every recording in the distribution");
+	for (uint i = 1; i < g_library.names.length(); i++) {
+		sound_check(g_library.names[i - 1] < g_library.names[i], "library order and uniqueness");
+	}
 	println("Indexed " + g_library.names.length() + " recordings across " + g_library.banks.length() + " banks for " + g_library.clips.get_keys().length() + " cues.");
 	for (uint i = 0; i < steps.length(); i++) {
 		string last;
@@ -44,4 +48,17 @@ void main() {
 	init_std_menu(m, "Preview");
 	sound_check(@m.pack_file != null && m.click_sound == "menumove.ogg", "menu pack binding");
 	println("PASS: game cues, audio decoding and per-clip fallback");
+	if (ARGS.length() < 3 || ARGS[2] != "--scan") return;
+	uint bad = 0;
+	for (uint i = 0; i < g_library.names.length(); i++) {
+		string name = g_library.names[i];
+		sound clip;
+		if (!clip.stream(name, g_library.source_for(name))) {
+			bad++;
+			if (bad <= 30) println("Cannot open " + name);
+		}
+		clip.close();
+	}
+	sound_check(bad == 0, "Stream errors " + bad);
+	println("PASS: opened all " + g_library.names.length() + " recordings through the game decoder");
 }

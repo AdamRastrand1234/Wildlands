@@ -1,6 +1,11 @@
 // Semantic cue names are part of the world format. Every additional cue has
 // an equivalent in the small sound set that ships with the source tree.
 string stock_cue(const string&in cue) {
+	if (cue.starts_with("hands/")) return "ui/menu_select.ogg";
+	if (cue.starts_with("music/library_")) return "music/menu_theme.ogg";
+	if (cue == "ui/msg_ooc.ogg") return "ui/msg_chat.ogg";
+	if (cue == "ui/stow.ogg") return "ui/menu_back.ogg";
+	if (cue == "world/coins.ogg") return "survival/craft_ok.ogg";
 	if (cue == "ambience/harbour.ogg" || cue == "ambience/marsh.ogg" || cue == "ambience/falls.ogg") return "ambience/river_loop.ogg";
 	if (cue == "ambience/desert.ogg" || cue == "ambience/summit.ogg") return "ambience/wind_gust.ogg";
 	if (cue == "ambience/foundry.ogg") return "ambience/indoor_room.ogg";

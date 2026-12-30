@@ -47,7 +47,8 @@ const uint BUF_PM = 2;
 const uint BUF_SOCIAL = 3;    // friends, challenges, invitations
 const uint BUF_GAME = 4;      // what happened to you: kills, rounds, pickups
 const uint BUF_SYSTEM = 5;    // the server talking: moderation, warnings, errors
-const uint BUF_COUNT = 6;
+const uint BUF_OOC = 6;
+const uint BUF_COUNT = 7;
 
 void buffers_init() {
 	if (buffers.length() > 0) return;
@@ -57,6 +58,7 @@ void buffers_init() {
 	buffers.insert_last(message_buffer("Social"));
 	buffers.insert_last(message_buffer("Game"));
 	buffers.insert_last(message_buffer("System"));
+	buffers.insert_last(message_buffer("Out of character"));
 }
 
 // How many lines a channel keeps. Old lines fall off the bottom.

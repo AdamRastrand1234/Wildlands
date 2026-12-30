@@ -4,6 +4,7 @@
 #include "staff_ui.nvgt"
 #include "tutorial.nvgt"
 #include "radar_hud.nvgt"
+#include "expedition_ui.nvgt"
 
 void pump_menu_net(NetClient@ nc) {
 	if (@nc != null && nc.state != CONN_IDLE) nc.pump();
@@ -35,13 +36,15 @@ string format_inv_item_label(NetClient@ nc, ItemStack@ st) {
 }
 
 void run_inventory_menu(NetClient@ nc) {
+	if (is_pk_map(nc.current_map_slug)) { run_pk_menu(nc); return; }
 	g_audio.play_ui_cue("ui/inv_open.ogg", 0.85f);
 	bool first_open = true;
 	int focus_idx = 0;
 
 	while (nc.state == CONN_READY) {
 		menu m;
-		init_std_menu(m, "Inventory, " + nc.inv.length() + " items. Up and Down to browse, Left Arrow for left hand, Right Arrow for right hand, Enter to use or equip, Escape to close.");
+		string actions = nc.expeditions ? " Delete to drop." : "";
+		init_std_menu(m, "Inventory. " + nc.inv.length() + " items. Left or Right to assign a hand. Enter to use or equip." + actions);
 		m.open_sound = "";
 		m.close_sound = @m.pack_file != null ? g_library.choose("ui/inv_close.ogg") : "inv_close.ogg";
 		if (!first_open) {
@@ -69,6 +72,13 @@ void run_inventory_menu(NetClient@ nc) {
 				focus_idx = m.focused_item;
 				if (focus_idx >= int(nc.inv.length())) focus_idx = nc.inv.length() > 0 ? int(nc.inv.length()) - 1 : 0;
 				break;
+			}
+			if (nc.expeditions && key_pressed(KEY_DELETE)) {
+				int index = m.focused_item;
+				if (index >= 0 && index < int(nc.inv.length())) {
+					run_give_menu(nc, "-", index);
+					return;
+				}
 			}
 			bool assign_left = key_pressed(KEY_LEFT);
 			bool assign_right = key_pressed(KEY_RIGHT);
@@ -126,6 +136,7 @@ void run_inventory_menu(NetClient@ nc) {
 				while (wt1.elapsed < 300 && nc.inv_seq == seq1 && nc.state == CONN_READY) { wait(5); pump_menu_net(nc); }
 			}
 			nc.send_control("ACT|use_hand");
+			if (chosen.id == "fishing_rod") return;
 		} else {
 			say((@idf != null ? idf.name : chosen.id) + " x" + chosen.qty + ", category " + (@idf != null ? idf.category : "item") + ".", true);
 		}
@@ -176,6 +187,13 @@ void run_player_action_submenu(NetClient@ nc, ClientProfile@ prof, const string&
 	init_std_menu(pm, "Actions for " + target + ". %0 options.");
 	pm.add_item("Send Private Message", "pm");
 	pm.add_item("Inspect Player Profile", "profile");
+	if (!is_pk_map(nc.current_map_slug) && target != nc.my_name) {
+		if (@nc.offline != null) {
+			pm.add_item("Ask to follow and help", "follow");
+			pm.add_item("Stop following", "stay");
+		}
+		if (nc.expeditions) pm.add_item("Give an item", "give");
+	}
 	pm.add_item("Add Friend", "friend_add");
 	pm.add_item("Remove Friend", "friend_rem");
 	bool blocked = @prof != null && prof.is_blocked(target);
@@ -191,6 +209,7 @@ void run_player_action_submenu(NetClient@ nc, ClientProfile@ prof, const string&
 	}
 	string act = pm.selected_item_id;
 	if (act.length() == 0 || act == "__back") return;
+	if (act == "give") { run_give_menu(nc, target); return; }
 	if (act == "pm") {
 		string msg;
 		if (show_text_prompt("Private Message to " + target, "Message text", "", msg, MAX_CHAT_LEN)) {
@@ -252,7 +271,7 @@ void run_social_menu(NetClient@ nc, ClientProfile@ prof) {
 			string nm;
 			if (show_text_prompt("Player Lookup", "Enter player username", "", nm, MAX_NAME_LEN)) {
 				nm = sanitize_name(nm);
-				if (nm.length() > 0) run_player_action_submenu(nc, prof, nm);
+				if (nm.length() > 0) { run_player_action_submenu(nc, prof, nm); return; }
 			}
 			continue;
 		}
@@ -274,6 +293,7 @@ void run_social_menu(NetClient@ nc, ClientProfile@ prof) {
 		}
 		if (sel.starts_with("who:")) {
 			run_player_action_submenu(nc, prof, sel.substr(4));
+			return;
 		}
 	}
 }
@@ -439,6 +459,9 @@ void run_settings_menu(ClientProfile@ prof, NetClient@ nc) {
 		menu m;
 		init_std_menu(m, "Settings Menu. %0 items.");
 		m.add_item("Audio Volume Mixer and HRTF (7 Layers)", "mixer");
+		m.add_item("Offline players, OOC and difficulty", "bots");
+		string[] themes = {"Wildlands", "Sound pack 1", "Sound pack 2", "Sound pack 3", "Off"};
+		m.add_item("Menu music, " + themes[uint(prof.menu_theme)], "theme");
 		if (@g_library.bank != null) {
 			m.add_item("Sound pack, " + (prof.use_sound_pack ? "on" : "off") + ", " + g_library.names.length() + " recordings. Enter to change.", "pack");
 			m.add_item("Browse or search the sound pack", "library");
@@ -454,8 +477,23 @@ void run_settings_menu(ClientProfile@ prof, NetClient@ nc) {
 		string sel = m.selected_item_id;
 		if (sel.length() == 0 || sel == "__back") return;
 
-		if (sel == "mixer") {
+		if (sel == "bots") {
+			run_bot_options(prof, nc);
+		} else if (sel == "mixer") {
 			run_audio_mixer_form(prof, nc);
+		} else if (sel == "theme") {
+			menu music;
+			init_std_menu(music, "Menu music. Volume is controlled by the music layer.");
+			for (uint i = 0; i < themes.length(); i++) {
+				if (i > 0 && i < 4 && (!prof.use_sound_pack || !g_library.clips.exists("music/library_" + i + ".ogg"))) continue;
+				music.add_item(themes[i] + (i == uint(prof.menu_theme) ? ", selected" : ""), "" + i);
+			}
+			music.add_item("Back", "__back");
+			string selection = choose_field_item(music, nc, false);
+			if (selection == "") continue;
+			prof.menu_theme = safe_int(selection, 0, 4, 0);
+			prof.save_settings();
+			g_audio.apply_profile(prof);
 		} else if (sel == "pack") {
 			prof.use_sound_pack = !prof.use_sound_pack;
 			prof.save_settings();
@@ -466,7 +504,10 @@ void run_settings_menu(ClientProfile@ prof, NetClient@ nc) {
 			}
 			say(prof.use_sound_pack ? "Sound pack enabled." : "Built-in sounds enabled.", true);
 		} else if (sel == "library") {
+			bool was_playing = g_audio.menu_bgm_target;
+			g_audio.set_menu_music(false);
 			run_sound_browser(nc);
+			if (was_playing) g_audio.set_menu_music(true);
 		} else if (sel == "sr_toggle") {
 			prof.use_sr = !prof.use_sr;
 			prof.save_settings();
@@ -721,6 +762,13 @@ string run_pause_menu(NetClient@ nc, ClientProfile@ prof) {
 	menu m;
 	init_std_menu(m, "Pause Menu. %0 items.");
 	m.add_item("Resume Game", "resume");
+	if (nc.expeditions) {
+		m.add_item(is_pk_map(nc.current_map_slug) ? "Arena score, weapons and exit (F7)" : "Expeditions, PK, travel and market (F7)", "exp");
+		if (!nc.is_guest) m.add_item("Field journal (J)", "journal");
+		m.add_item("Out of character chat (Y)", "ooc");
+	}
+	m.add_item("Landmarks and trails (M)", "map");
+	m.add_item("Keyboard help (F11)", "help");
 	m.add_item("Inventory (I)", "inv");
 	m.add_item("Crafting (C)", "craft");
 	m.add_item("Survival Building (B)", "build");
@@ -739,13 +787,18 @@ string run_pause_menu(NetClient@ nc, ClientProfile@ prof) {
 		m.add_item("Disconnect to Main Menu", "disconnect");
 	}
 
-	while (m.monitor()) {
-		wait(5);
-		pump_menu_net(nc);
-		if (nc.state != CONN_READY) return "disconnect";
-	}
-	string sel = m.selected_item_id;
+	// Freeze the simulation on the pause screen. Resume before dispatching
+	// any command that needs the world clock (trading, fighting, travel).
+	if (@nc.offline != null) nc.offline.elapsed.pause();
+	string sel = choose_field_item(m, nc);
+	if (@nc.offline != null) nc.offline.elapsed.resume();
+	if (nc.state != CONN_READY) return "disconnect";
 	if (sel.length() == 0 || sel == "resume") return "resume";
+	if (sel == "exp") { run_expeditions(nc, prof); return "resume"; }
+	if (sel == "map") { run_landmarks(nc); return "resume"; }
+	if (sel == "journal") { run_journal_menu(nc); return "resume"; }
+	if (sel == "ooc") { run_modal_chat_input(nc, "", true); return "resume"; }
+	if (sel == "help") { run_field_help(nc, prof); return "resume"; }
 	if (sel == "inv") { run_inventory_menu(nc); return "resume"; }
 	if (sel == "craft") { run_crafting_menu(nc); return "resume"; }
 	if (sel == "build") { run_survival_build_menu(nc); return "resume"; }
@@ -758,6 +811,7 @@ string run_pause_menu(NetClient@ nc, ClientProfile@ prof) {
 		menu gm;
 		init_std_menu(gm, "Documentation Guides. Choose a guide.");
 		gm.add_item("Player Controls Reference", "CONTROLS.md");
+		gm.add_item("Svensk snabbstart", "START-SV.md");
 		gm.add_item("Audio Map Builder Guide (F8)", "BUILDER_GUIDE.md");
 		gm.add_item("Staff Operations Guide (F9)", "STAFF_GUIDE.md");
 		gm.add_item("Back", "__back");

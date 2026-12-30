@@ -2,7 +2,6 @@
 // Compile: nvgt -c client/client.nvgt
 
 #include "includes/menus.nvgt"
-#include "includes/chat_input.nvgt"
 
 ClientProfile@ g_profile = null;
 NetClient@ g_net = null;
@@ -16,12 +15,11 @@ string g_cli_host = "";
 uint16 g_cli_port = DEFAULT_PORT;
 
 void parse_client_cli() {
-	string raw = COMMAND_LINE;
-	string[]@ tok = split_keep_empty(raw.trim_whitespace(), " ");
-	for (uint i = 0; i < tok.length(); i++) {
+	// Keep quoted profile and data paths as one argument.
+	string[] tok = ARGS;
+	for (uint i = 1; i < tok.length(); i++) {
 		string a = tok[i].trim_whitespace();
 		if (a.length() == 0) continue;
-		if (i == 0 && (a.ends_with(".exe") || a.ends_with(".nvgt"))) continue;
 		if (a == "--") continue;
 		if (a == "--headless") { g_cli_headless = true; continue; }
 		if (a == "--test-mode") { g_cli_test_mode = true; continue; }
@@ -156,7 +154,10 @@ void speak_context_help() {
 	if (g_net.map_builder_active) {
 		say("Map Builder cursor controls: Arrow keys step cursor, Page Up and Down adjust height, M marks corner 1, Shift+M marks corner 2, B or Enter opens cursor palette and Builder Hub, Ctrl+S saves map, F8 exits cursor mode, F11 or Shift+F1 repeats help.", true);
 	} else {
-		say("World controls: W A S D walk, Left and Right snap turn, Shift Left or Right smooth turn, Shift Space jump, Page Up and Down climb stairs, E or Enter interact or use portal, F attack, G guard, 1 left hand select or stow, 2 right hand select or stow, Space use or equip active hand item, I inventory, C crafting, B building, H vitals, X coordinates, K compass, Ctrl Equals or Minus tracker category, Equals or Minus browse targets within 30 steps, Backspace track, Shift Backspace stop tracking, O tracked direction and steps, V sonar, slash chat, comma period buffers, F1 who is online, F2 server uptime, F3 ping, F4 message of the day, F5 social menu, F6 toggle beacons, P nearby players, F8 builder hub, F9 staff panel, F11 help, F12 copy last spoken, Escape pause.", true);
+		g_net.send_input(0, g_net.my_facing);
+		if (@g_net.offline != null) g_net.offline.elapsed.pause();
+		run_field_help(g_net, g_profile);
+		if (@g_net.offline != null) g_net.offline.elapsed.resume();
 	}
 }
 
@@ -168,6 +169,8 @@ void run_world_session() {
 	timer smooth_turn_timer;
 	timer input_send_timer;
 	timer frame_timer;
+	timer attack_repeat;
+	bool held_attack = false;
 	uint last_sent_mask = 999;
 	int last_sent_facing = -1;
 	bool was_moving = false;
@@ -274,9 +277,39 @@ void run_world_session() {
 			if (shift) buffer_last_line();
 			else buffer_next_line();
 		}
-		if (ctrl && key_pressed(KEY_M)) buffer_toggle_mute();
-		if (ctrl && key_pressed(KEY_C)) buffer_copy_focused();
-		if (ctrl && key_pressed(KEY_DELETE)) g_net.send_control("ACT|demolish");
+		if (ctrl && key_pressed(KEY_M)) { buffer_toggle_mute(); continue; }
+		if (ctrl && key_pressed(KEY_C)) { buffer_copy_focused(); continue; }
+		if (ctrl && !g_net.map_builder_active && key_pressed(KEY_DELETE)) { g_net.send_control("ACT|demolish"); continue; }
+
+		if (!g_net.map_builder_active && !ctrl && !alt) {
+			if (g_profile.key_pressed_bind("ooc")) {
+				if (shift) { buffer_at = BUF_OOC; buffer_last_line(); }
+				else { g_net.send_input(0, g_net.my_facing); run_modal_chat_input(g_net, "", true); }
+				continue;
+			}
+			if (g_profile.key_pressed_bind("expeditions")) {
+				g_net.send_input(0, g_net.my_facing);
+				run_expeditions(g_net, g_profile);
+				continue;
+			}
+			if (g_profile.key_pressed_bind("landmarks")) {
+				g_net.send_input(0, g_net.my_facing);
+				run_landmarks(g_net);
+				continue;
+			}
+			if (g_profile.key_pressed_bind("journal")) {
+				g_net.send_input(0, g_net.my_facing);
+				run_journal_menu(g_net);
+				continue;
+			}
+			if (g_profile.key_pressed_bind("target")) g_tracker.nearest(g_net, shift ? TRK_CAT_ANIMALS : TRK_CAT_PLAYERS);
+			if (g_profile.key_pressed_bind("face")) g_tracker.face(g_net);
+			if (g_profile.key_pressed_bind("score")) {
+				if (is_pk_map(g_net.current_map_slug)) g_net.send_control("PK|status");
+				else if (g_net.expeditions && !g_net.is_guest) say(journal_summary(g_net), true);
+				else speak_vitals_hud(g_net);
+			}
+		}
 
 		// Modal Chat trigger
 		if (g_profile.key_pressed_bind("chat")) {
@@ -325,9 +358,11 @@ void run_world_session() {
 			}
 		}
 
-		// Left / Right hand quick select & stow (1 = Left Hand, 2 = Right Hand)
-		if (!g_net.map_builder_active && !ctrl && !alt && key_pressed(KEY_1)) g_net.send_control("ACT|hand|1");
-		if (!g_net.map_builder_active && !ctrl && !alt && key_pressed(KEY_2)) g_net.send_control("ACT|hand|2");
+		if (!g_net.map_builder_active && !ctrl && !alt) {
+			if (g_profile.key_pressed_bind("hand_left")) g_net.send_control("ACT|hand|1");
+			if (g_profile.key_pressed_bind("hand_right")) g_net.send_control("ACT|hand|2");
+			if (is_pk_map(g_net.current_map_slug) && g_profile.key_pressed_bind("spear")) g_net.send_control("PK|equip|3");
+		}
 
 		// Menus & Single-tap Stair Climb (when not in builder cursor capture)
 		if (!g_net.map_builder_active) {
@@ -340,16 +375,21 @@ void run_world_session() {
 		}
 
 		// World Combat / Gathering / Doors
-		if (g_profile.key_pressed_bind("attack")) g_net.send_control("ACT|attack");
-		if (g_profile.key_pressed_bind("interact") || (!g_net.map_builder_active && key_pressed(KEY_RETURN))) {
+		bool attacking = !g_net.map_builder_active && !ctrl && !alt && g_profile.key_down_bind("attack");
+		if (attacking && (!held_attack || attack_repeat.elapsed >= 125)) {
+			attack_repeat.restart();
+			g_net.send_control("ACT|attack");
+		}
+		held_attack = attacking;
+		if (!g_net.map_builder_active && (g_profile.key_pressed_bind("interact") || key_pressed(KEY_RETURN))) {
 			g_net.send_control("ACT|interact");
 		}
 		bool use_jump_shared = (g_profile.get_bind_key("use_hand") == g_profile.get_bind_key("jump"));
 		if (!g_net.map_builder_active && !ctrl && !alt && (!use_jump_shared || !shift) && g_profile.key_pressed_bind("use_hand")) {
 			g_net.send_control("ACT|use_hand");
 		}
-		if (g_profile.key_pressed_bind("lock")) g_net.send_control("ACT|lock");
-		if (g_profile.key_pressed_bind("repair")) g_net.send_control("ACT|repair");
+		if (!g_net.map_builder_active && g_profile.key_pressed_bind("lock")) g_net.send_control("ACT|lock");
+		if (!ctrl && !g_net.map_builder_active && g_profile.key_pressed_bind("repair")) g_net.send_control("ACT|repair");
 
 		// Turning: 45/90 snap OR Shift + smooth turn for bisecting 3D sounds
 		if (!g_net.map_builder_active) {

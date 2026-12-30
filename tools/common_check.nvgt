@@ -67,7 +67,7 @@ void main() {
 	check("format_uptime_words zero", format_uptime_words(0) == "0 seconds");
 	check("format_uptime_words hours", format_uptime_words(3661) == "1 hour, 1 minute, 1 second");
 	check("format_uptime_words days", format_uptime_words(90061) == "1 day, 1 hour, 1 minute, 1 second");
-	check("proto v3 active", PROTO_VERSION == 3 && GAME_VERSION == "3.0.0");
+	check("Wildlands 3.1 retains protocol v3", PROTO_VERSION == 3 && GAME_VERSION == "3.1.0");
 
 	ItemStack@[] decoded;
 	decode_item_stacks("wood:0;stone:-3;berries:4", decoded, MAX_INV_SLOTS);

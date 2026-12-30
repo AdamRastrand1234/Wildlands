@@ -188,6 +188,10 @@ class NetClient {
 	bool ping_announce_pending = false;
 
 	string last_pm_sender = "";
+	int journal = 0, coins = 0, fish_caught = 0, pk_wins = 0;
+	uint expedition_seq = 0;
+	bool expeditions = false;
+	string[] chat_history, ooc_history;
 
 	// Builder cursor sync, STW Hub & Line Manager
 	bool map_builder_active = false;
@@ -286,6 +290,9 @@ class NetClient {
 		ping_rtt_ms = -1;
 		ping_announce_pending = false;
 		last_pm_sender = "";
+		chat_history.resize(0); ooc_history.resize(0);
+		expeditions = false;
+		journal = 0; coins = 0; fish_caught = 0; pk_wins = 0; expedition_seq = 0;
 		map_builder_active = false;
 		bm_noclip = false;
 		b_mark_set = false;
@@ -337,6 +344,7 @@ class NetClient {
 			return false;
 		}
 		@offline = @game;
+		apply_offline_settings(prof);
 		peer_id = game.player.peer_id;
 		state = CONN_WAIT_WELCOME;
 		pump();
@@ -344,6 +352,15 @@ class NetClient {
 		if (disconnect_reason.length() == 0) disconnect_reason = "Could not load the offline map.";
 		disconnect_clean();
 		return false;
+	}
+
+	void apply_offline_settings(ClientProfile@ prof) {
+		if (@offline == null) return;
+		offline.ctx.talk_level = prof.bot_talk;
+		offline.ctx.bot_skill = prof.bot_skill;
+		offline.ctx.chat_language = prof.bot_language;
+		string[]@ locales = get_preferred_locales();
+		offline.ctx.swedish_chat = prof.bot_language == 2 || (prof.bot_language == 0 && locales.length() > 0 && locales[0].lower().starts_with("sv"));
 	}
 
 	bool start_connect(const string&in target_host, uint16 target_port, ClientProfile@ prof, uint timeout_ms = 5000, bool remember_server = false) {
@@ -653,6 +670,10 @@ class NetClient {
 				buf_ch = BUF_PM;
 				cue = "ui/msg_pm.ogg";
 				formatted = "PM to " + sender + ": " + text;
+			} else if (scope == "ooc") {
+				buf_ch = BUF_OOC;
+				cue = "ui/msg_ooc.ogg";
+				formatted = "OOC, " + rtag + sender + ", " + text;
 			} else if (scope == "local") {
 				formatted = rtag + sender + " nearby says: " + text;
 			} else if (scope == "emote") {
@@ -685,10 +706,24 @@ class NetClient {
 	}
 
 	void handle_control(const string&in op, string[]@ p) {
+		if (op == "EXP_STATE") {
+			journal = safe_int(field(p, 1, "0"), 0, 8191, 0);
+			coins = safe_int(field(p, 2, "0"), 0, 1000000, 0);
+			fish_caught = safe_int(field(p, 3, "0"), 0, 1000000, 0);
+			pk_wins = safe_int(field(p, 4, "0"), 0, 1000000, 0);
+			expedition_seq++;
+			return;
+		}
+		if (op == "FACE") {
+			my_facing = safe_int(field(p, 1, "0"), 0, 359, 0);
+			smooth_facing = my_facing;
+			return;
+		}
 		if (op == "WELCOME") {
 			server_name = wire_unescape(field(p, 2, GAME_NAME));
 			motd = wire_unescape(field(p, 3, ""));
 			guests_allowed = field(p, 4, "0") == "1";
+			expeditions = field(p, 5, "") == "expeditions";
 			state = CONN_WAIT_AUTH;
 			return;
 		}

@@ -8,13 +8,7 @@ void admin_save_all_state(ServerCtx@ ctx) {
 	for (uint i = 0; i < ctx.sessions.length(); i++) {
 		PlayerSession@ sp = ctx.sessions[i];
 		if (sp.authed && @sp.account != null) {
-			sp.account.current_map = sp.current_map;
-			sp.account.last_x = sp.x;
-			sp.account.last_y = sp.y;
-			sp.account.last_z = sp.z;
-			sp.account.last_seen_epoch = int64(TIME_STAMP);
-			sp.sync_inv_to_account();
-			ctx.accounts.dirty = true;
+			ctx_sync_session_account(ctx, sp, int64(TIME_STAMP));
 		}
 	}
 	ctx.accounts.save(serr);
