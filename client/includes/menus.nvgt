@@ -9,6 +9,9 @@
 #include "gear_info.nvgt"
 #include "gear_ui.nvgt"
 #include "nearby.nvgt"
+#include "travel_settings.nvgt"
+#include "places.nvgt"
+#include "message_review.nvgt"
 
 string format_inv_item_label(NetClient@ nc, ItemStack@ st) {
 	string name = gear_name(nc, st.id) + " x" + st.qty;
@@ -341,6 +344,8 @@ void run_settings_menu(ClientProfile@ prof, NetClient@ nc) {
 		menu m;
 		init_std_menu(m, "Settings Menu. %0 items.");
 		m.add_item("Audio Volume Mixer and HRTF (7 Layers)", "mixer");
+		m.add_item("Travel, tracking and speech", "travel");
+		m.add_item("Message channels and chat sounds", "channels");
 		m.add_item("Offline players, OOC and difficulty", "bots");
 		string[] themes = {"Wildlands", "Sound pack 1", "Sound pack 2", "Sound pack 3", "Off"};
 		m.add_item("Menu music, " + themes[uint(prof.menu_theme)], "theme");
@@ -368,7 +373,11 @@ void run_settings_menu(ClientProfile@ prof, NetClient@ nc) {
 		if (sel.length() == 0 || sel == "__back") return;
 
 		position = m.selected_item;
-		if (sel == "bots") {
+		if (sel == "travel") {
+			run_travel_settings(prof, nc);
+		} else if (sel == "channels") {
+			run_message_settings(prof, nc);
+		} else if (sel == "bots") {
 			run_bot_options(prof, nc);
 		} else if (sel == "mixer") {
 			run_audio_mixer_form(prof, nc);
@@ -498,7 +507,7 @@ void run_credits_menu(NetClient@ nc = null) {
 		"Creator, Game Design and Lead Developer: LC Boy",
 		"Server Architecture and Authoritative Networking: LC Boy (ENet Multi-Map Engine)",
 		"3D Spatial Audio and Acoustic Pipeline: Steam Audio HRTF, Wall Low-Pass Occlusion, and Zone Reverb",
-		"Accessibility features include arrow-key menus, seven message channels and six tracking categories.",
+		"Accessibility features include arrow-key menus, seven message channels and nine tracking categories.",
 		"For the original built-in sound credits, see client/sounds/CREDITS.md.",
 		"The additional sound collection was supplied separately for this build. See docs/AUDIO.md.",
 		"Engine and Tooling: Built with NonVisual Gaming Toolkit (NVGT)",
@@ -611,6 +620,9 @@ void run_learn_sounds_menu(NetClient@ nc) {
 		"Bear Roar",
 		"Sonar Radar Ping",
 		"Private Message Alert", "Snow", "Ice", "Marsh", "Gravel", "Metal", "Fishing cast", "Fish on the line", "Incoming strike", "PK begins",
+		"Approaching paws", "Heavy animal", "Hoofbeats", "Dive", "Shell direction", "Low air", "Surfacing",
+		"Tracking a player", "Tracking an animal", "Tracking a resource", "Tracking water", "Tracking a drop", "Tracking a structure",
+		"Health", "Food", "Hydration", "Energy", "Warmth", "Danger ahead", "Place saved",
 		"Done"
 	};
 	string[] files = {
@@ -634,6 +646,9 @@ void run_learn_sounds_menu(NetClient@ nc) {
 		"ui/sonar_ping.ogg",
 		"ui/msg_pm.ogg", "steps/snow_1.ogg", "steps/ice_1.ogg", "steps/marsh_1.ogg", "steps/gravel_1.ogg", "steps/metal_1.ogg",
 		"world/cast.ogg", "world/bite.ogg", "combat/windup.ogg", "combat/duel_start.ogg",
+		"wildlife/paws.ogg", "wildlife/heavy.ogg", "wildlife/hooves.ogg", "water/dive.ogg", "water/shell.ogg", "water/air.ogg", "water/surface.ogg",
+		"ui/focus_player.ogg", "ui/focus_animal.ogg", "ui/focus_resource.ogg", "ui/focus_water.ogg", "ui/focus_item.ogg", "ui/focus_structure.ogg",
+		"ui/stat_health.ogg", "ui/stat_food.ogg", "ui/stat_hydration.ogg", "ui/stat_energy.ogg", "ui/stat_warmth.ogg", "ui/limit.ogg", "ui/mark.ogg",
 		"__done"
 	};
 
@@ -707,6 +722,9 @@ void run_field_options(NetClient@ nc, ClientProfile@ prof) {
 	m.add_item(prof.key_hint("Manage hands and armor, Shift {spear}"), "hands");
 	m.add_item(prof.key_hint("Combine materials in your hands, {combine}"), "combine");
 	m.add_item(prof.key_hint("Recipes ready here, Shift {craft}"), "ready");
+	m.add_item(prof.key_hint("Use tracked object, Control {trk_track}"), "use_track");
+	m.add_item(prof.key_hint("Walking directions to target, Shift {face}"), "path");
+	if (nc.trail_server) m.add_item(prof.key_hint(nc.dive_seconds > 0 ? "Surface, Shift {climb_up}" : "Dive for oysters, Shift {climb_down}"), "dive");
 	m.add_item(prof.key_hint("Item guide, Shift {inventory}"), "guide");
 	if (@nc.offline != null && !is_pk_map(nc.current_map_slug)) {
 		m.add_item("Supply pickups from nearby survivors", "pickup");
@@ -717,6 +735,9 @@ void run_field_options(NetClient@ nc, ClientProfile@ prof) {
 	m.add_item("Back", "__back");
 	string id = choose_field_item(m, nc);
 	if (id == "near") run_nearby_actions(nc);
+	if (id == "use_track") use_tracker_selection(nc);
+	if (id == "path") g_tracker.face_path(nc);
+	if (id == "dive") nc.send_control(nc.dive_seconds > 0 ? "ACT|dive|surface" : "ACT|dive|start");
 	if (id == "scan") run_nearby_menu(nc);
 	if (id == "cursor") run_terrain_cursor(nc);
 	if (id == "hands") run_hands_menu(nc);
@@ -733,12 +754,15 @@ string run_pause_menu(NetClient@ nc, ClientProfile@ prof) {
 	menu m;
 	init_std_menu(m, "Pause Menu. %0 items.");
 	m.add_item("Resume Game", "resume");
+	m.add_item(prof.key_hint("Character status, Shift {journal}"), "status");
 	if (nc.expeditions) {
 		m.add_item(prof.key_hint(is_pk_map(nc.current_map_slug) ? "Arena score, weapons and exit ({expeditions})" : "Expeditions, PK, travel and market ({expeditions})"), "exp");
 		if (!nc.is_guest) m.add_item(prof.key_hint("Field journal ({journal})"), "journal");
 		m.add_item(prof.key_hint("Out of character chat ({ooc})"), "ooc");
 	}
 	m.add_item(prof.key_hint("Landmarks and trails ({landmarks})"), "map");
+	m.add_item(prof.key_hint("My places, Shift {landmarks}"), "places");
+	m.add_item(prof.key_hint("Message history, Shift {copy_last}"), "history");
 	if (nc.field_actions && !is_pk_map(nc.current_map_slug)) m.add_item("Nearby actions, hands and survival", "field");
 	m.add_item(prof.key_hint("Keyboard help ({help})"), "help");
 	m.add_item(prof.key_hint("Inventory ({inventory})"), "inv");
@@ -779,8 +803,11 @@ string run_pause_menu(NetClient@ nc, ClientProfile@ prof) {
 		nc.offline.elapsed.resume();
 		return decision == "discard" ? "discard" : "resume";
 	}
+	if (sel == "status") { run_character_status(nc); return "resume"; }
 	if (sel == "exp") { run_expeditions(nc, prof); return "resume"; }
 	if (sel == "map") { run_landmarks(nc); return "resume"; }
+	if (sel == "places") { run_places(nc); return "resume"; }
+	if (sel == "history") { run_message_review(nc); return "resume"; }
 	if (sel == "field") { run_field_options(nc, prof); return "resume"; }
 	if (sel == "journal") { run_journal_menu(nc); return "resume"; }
 	if (sel == "ooc") { run_modal_chat_input(nc, "", true); return "resume"; }
@@ -805,6 +832,7 @@ string run_pause_menu(NetClient@ nc, ClientProfile@ prof) {
 		init_std_menu(gm, "Documentation Guides. Choose a guide.");
 		gm.add_item("Player Controls Reference", "CONTROLS.md");
 		gm.add_item("Quick start", "QUICKSTART.md");
+		gm.add_item("Travel and diving in 3.3", "TRAVEL.md");
 		gm.add_item("Audio Map Builder Guide (F8)", "BUILDER_GUIDE.md");
 		gm.add_item("Staff Operations Guide (F9)", "STAFF_GUIDE.md");
 		gm.add_item("Back", "__back");

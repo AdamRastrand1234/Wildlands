@@ -38,8 +38,36 @@ void toggle_rest(ServerCtx@ ctx, PlayerSession@ ps, uint64 now) {
 	ctx.send_speech(ps, MBUF_GAME, false, (mat ? "Resting on a reed mat." : "Resting.") + hint + " Move to stand.");
 }
 
+// Both the ordinary use key and the side-specific shortcut go through the
+// same cooldowns, range checks and inventory updates.
+void use_active_hand(ServerCtx@ ctx, PlayerSession@ ps, uint64 now, bool from_pack = false) {
+	ItemStack@ eq = ps.active_item();
+	ItemDef@ def = @eq != null ? find_item(eq.id) : null;
+	if (!from_pack && @def != null && (eq.id == "stone_pickaxe" || eq.id == "iron_axe" || eq.id == "stone_axe"))
+		harvest_with_tool(ctx, ps, eq.id, now);
+	else if (@def != null && def.category == "kit")
+		builder_place_structure(ctx, ps, def.build_type != "" ? def.build_type : def.id);
+	else if (!from_pack && @def != null && def.category == "weapon") {
+		end_rest(ctx, ps);
+		combat_handle_attack(ctx, ps, now);
+	} else world_handle_use_item(ctx, ps, now);
+}
+
 void handle_gear(ServerCtx@ ctx, PlayerSession@ ps, const string&in op, const string&in id, uint64 now) {
 	ps.reconcile_hands();
+	if (op == "use_left" || op == "use_right") {
+		int side = op == "use_left" ? 1 : 2;
+		if (id == "" || ps.hand_item_id(side) != id) {
+			ctx.send_speech(ps, MBUF_GAME, true, "That hand is empty or has changed.");
+			return;
+		}
+		if (side != ps.active_hand) {
+			ps.active_hand = side;
+			ctx.send_inv(ps);
+		}
+		use_active_hand(ctx, ps, now);
+		return;
+	}
 	if (op == "swap" || op == "stow" || op == "unequip") {
 		if (op == "swap") {
 			string former = ps.left_hand_id;
@@ -80,8 +108,7 @@ void handle_gear(ServerCtx@ ctx, PlayerSession@ ps, const string&in op, const st
 	ctx.send_inv(ps);
 	ctx.send_sfx_to(ps, "self", "hands/" + id + ".ogg", ps.x, ps.y, ps.z, 0.7);
 	if (op == "equip") ctx.send_speech(ps, MBUF_GAME, false, def.name + (hand == 1 ? ", left hand." : ", right hand."));
-	else if (def.category == "kit") builder_place_structure(ctx, ps, def.build_type != "" ? def.build_type : id);
-	else world_handle_use_item(ctx, ps, now);
+	else use_active_hand(ctx, ps, now, true);
 }
 
 // A named interaction must never fall back to another object or a portal.

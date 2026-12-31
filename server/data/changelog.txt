@@ -1,3 +1,12 @@
+v3.3.0  Travel by ear
+New profiles start with Arrow travel. Existing players keep their keyboard layout.
+Shift F6 changes tracking, speech, warnings and one tile per press. Shift J opens Character status.
+Use My places to mark a position. Shift V surveys four directions. Shift Tab checks daylight, weather, shelter and air.
+Shift F12 opens Message history. Use F3 to search, F2 to hear the age and F5 to refresh.
+Shift 1 and Shift 2 use the left and right hands. The pack now reads both hands with F2 and capacity with F3.
+Dive for oysters in deep water with Shift Page Down. Turn toward the click and press Enter. Shift Page Up surfaces.
+Choose What is new in 3.3 on the main menu.
+
 v3.2.0  Field skills
 Choose Keyboard layout for Arrow travel or Wildlands. Each layout remembers your keys. Shift F11 lets you practice them.
 Use the terrain cursor, survey nearby objects and hear how long an empty resource will take to recover.

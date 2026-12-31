@@ -1,0 +1,45 @@
+// Settings apply in both worlds and are independent of key assignments.
+string switch_state(bool on) { return on ? ", on" : ", off"; }
+
+void run_travel_settings(ClientProfile@ p, NetClient@ nc) {
+	string[] voices = {"relative directions", "clock face", "compass bearings"};
+	string[] tones = {"by target type", "one sound for all targets", "no repeating ping"};
+	int pos = -1;
+	while (@nc == null || nc.state == CONN_READY) {
+		menu m;
+		init_std_menu(m, "Travel, tracking and speech. Enter changes a setting. Escape returns.");
+		m.add_item("Directions, " + voices[uint(p.tracker_voice)], "voice");
+		m.add_item("Tracking sound, " + tones[uint(p.tracker_tone)], "tone");
+		m.add_item("Announce changes underfoot" + switch_state(p.speak_surfaces), "speak_surfaces");
+		m.add_item("Sound with status keys" + switch_state(p.stat_sounds), "stat_sounds");
+		m.add_item("Warn when supplies run low" + switch_state(p.warn_needs), "warn_needs");
+		m.add_item("Position sounds in the nearby list" + switch_state(p.focus_sounds), "focus_sounds");
+		m.add_item("Speak on arrival" + switch_state(p.arrival_speech), "arrival_speech");
+		m.add_item("Short introductions in the pack and tracker" + switch_state(p.brief_lists), "brief_lists");
+		m.add_item("Remember pack category and item" + switch_state(p.remember_pack), "remember_pack");
+		m.add_item("One tile per press" + switch_state(p.step_only), "step_only");
+		m.add_item("Speak degrees after turning" + switch_state(p.turn_degrees), "turn_degrees");
+		m.add_item("Warn before walking off a ledge" + switch_state(p.edge_watch), "edge_watch");
+		m.add_item("Back", "__back");
+		if (pos >= 0) {
+			restore_gear_focus(m, pos, false);
+			say(m.get_item_text(pos), true);
+		}
+		string id = choose_field_item(m, nc, @nc != null);
+		if (id == "") return;
+		pos = m.selected_item;
+		if (id == "voice") p.tracker_voice = (p.tracker_voice + 1) % 3;
+		if (id == "tone") p.tracker_tone = (p.tracker_tone + 1) % 3;
+		if (id == "speak_surfaces") p.speak_surfaces = !p.speak_surfaces;
+		if (id == "stat_sounds") p.stat_sounds = !p.stat_sounds;
+		if (id == "warn_needs") p.warn_needs = !p.warn_needs;
+		if (id == "focus_sounds") p.focus_sounds = !p.focus_sounds;
+		if (id == "arrival_speech") p.arrival_speech = !p.arrival_speech;
+		if (id == "brief_lists") p.brief_lists = !p.brief_lists;
+		if (id == "remember_pack") p.remember_pack = !p.remember_pack;
+		if (id == "step_only") p.step_only = !p.step_only;
+		if (id == "turn_degrees") p.turn_degrees = !p.turn_degrees;
+		if (id == "edge_watch") p.edge_watch = !p.edge_watch;
+		if (!p.save_settings()) { say("Changed for this session. Could not save settings.", true); return; }
+	}
+}

@@ -1,0 +1,142 @@
+// Channel mutes are local preferences. Actual chat and history never go in settings.
+void apply_message_preferences(ClientProfile@ p) {
+	buffers_init();
+	for (uint ch = 1; ch < BUF_COUNT; ch++)
+		buffers[ch].muted = (p.muted_channels & (1 << ch)) != 0;
+}
+
+void toggle_message_channel(ClientProfile@ p, uint ch) {
+	buffers_init();
+	if (ch >= BUF_COUNT) return;
+	uint previous = buffer_at;
+	buffer_at = ch;
+	buffer_toggle_mute();
+	buffer_at = previous;
+	if (ch == BUF_ALL) return;
+	if (buffers[ch].muted) p.muted_channels |= 1 << ch;
+	else p.muted_channels &= ~(1 << ch);
+	if (!p.save_settings()) say("Mute changed for this session. Could not save settings.", true);
+}
+
+void run_message_settings(ClientProfile@ p, NetClient@ nc) {
+	buffers_init();
+	int pos = -1;
+	while (@nc == null || nc.state == CONN_READY) {
+		menu m;
+		init_std_menu(m, "Message channels. Enter toggles speech. Muted channels still collect messages.");
+		for (uint ch = 1; ch < BUF_COUNT; ch++)
+			m.add_item(buffers[ch].name + (buffers[ch].muted ? ", muted" : ", spoken"), "" + ch);
+		m.add_item("New chat sounds" + switch_state(p.chat_sounds), "sounds");
+		m.add_item("Unmute all channels", "all");
+		m.add_item("Back", "__back");
+		if (pos >= 0) restore_gear_focus(m, pos, false);
+		string choice = choose_field_item(m, nc, @nc != null);
+		if (choice == "") return;
+		pos = m.selected_item;
+		if (choice == "sounds") {
+			p.chat_sounds = !p.chat_sounds;
+			say("New chat sounds" + switch_state(p.chat_sounds), true);
+		} else if (choice == "all") {
+			p.muted_channels = 0;
+			apply_message_preferences(p);
+			say("All channels unmuted.", true);
+		} else {
+			toggle_message_channel(p, uint(safe_int(choice, 1, int(BUF_COUNT) - 1, 0)));
+			continue;
+		}
+		if (!p.save_settings()) { say("Changed for this session. Could not save settings.", true); return; }
+	}
+}
+
+string message_age(buffer_line@ l) {
+	uint64 seconds = (clock.elapsed - l.at) / 1000;
+	if (seconds == 0) return "Just now.";
+	if (seconds < 60) return seconds + (seconds == 1 ? " second ago." : " seconds ago.");
+	uint64 mins = seconds / 60;
+	return mins + (mins == 1 ? " minute ago." : " minutes ago.");
+}
+
+// Keep the list in place while new lines arrive. A user who selects an
+// expired message must never end up on a different message with the same index.
+void focus_review_line(uint ch, buffer_line@ target) {
+	uint count = ch == BUF_ALL ? all_lines.length() : buffers[ch].lines.length();
+	for (uint i = 0; i < count; i++) {
+		buffer_line@ l = ch == BUF_ALL ? all_lines[i] : buffers[ch].lines[i];
+		if (@l != @target) continue;
+		buffer_at = ch;
+		set_focused_pos(i);
+		speak_focused_line(true);
+		return;
+	}
+	say("That line has left the history.", true);
+}
+
+void review_channel(NetClient@ nc) {
+	buffers_init();
+	uint ch = buffer_at;
+	bool first = true;
+	string filter;
+	while (nc.state == CONN_READY) {
+		buffer_line@[] lines;
+		uint count = ch == BUF_ALL ? all_lines.length() : buffers[ch].lines.length();
+		int pos = -1;
+		for (uint i = 0; i < count; i++) {
+			buffer_line@ l = ch == BUF_ALL ? all_lines[i] : buffers[ch].lines[i];
+			if (filter != "" && l.text.lower().find(filter) < 0) continue;
+			if (first && @l == @focused_line()) pos = int(lines.length());
+			lines.insert_last(l);
+		}
+		string intro = buffers[ch].name + (buffers[ch].muted ? ", muted" : "") + ", " + lines.length() +
+			(filter == "" ? " messages." : " matches.");
+		if (first) intro += " Up for older. Tab changes channel. F2 reads age. F3 searches. Enter selects. Escape returns.";
+		menu m;
+		init_std_menu(m, intro);
+		for (uint i = 0; i < lines.length(); i++) {
+			string label = (ch == BUF_ALL ? buffers[lines[i].channel].name + ". " : "") + lines[i].text;
+			m.add_item(label, "" + i);
+		}
+		if (lines.length() == 0) m.add_item(filter == "" ? "Empty." : "No matches. F3 to change the search.", "empty");
+		restore_gear_focus(m, pos >= 0 ? pos : m.item_count - 1, true);
+		first = false;
+		while (nc.state == CONN_READY) {
+			wait(5); pump_menu_net(nc);
+			if (nc.state != CONN_READY) return;
+			bool ctrl = key_down(KEY_LCTRL) || key_down(KEY_RCTRL);
+			if (key_pressed(KEY_TAB)) {
+				bool back = key_down(KEY_LSHIFT) || key_down(KEY_RSHIFT);
+				ch = (ch + (back ? BUF_COUNT - 1 : 1)) % BUF_COUNT;
+				g_audio.play_ui_cue("ui/buffer.ogg", 0.6f);
+				break;
+			}
+			if (key_pressed(KEY_F5)) break;
+			if (key_pressed(KEY_F3)) {
+				string term;
+				if (show_text_prompt("Search messages", "Text to find. Leave blank for all.", filter, term, 64, null, true))
+					filter = term.trim_whitespace().lower();
+				break;
+			}
+			if (ctrl && key_pressed(KEY_M)) { toggle_message_channel(nc.profile, ch); continue; }
+			int item = m.focused_item;
+			if (item >= 0 && item < int(lines.length())) {
+				buffer_line@ line = lines[uint(item)];
+				if (key_pressed(KEY_F2)) {
+					say(buffers[line.channel].name + ". " + message_age(line) + " " + (item + 1) + " of " + lines.length() + ".", true);
+					continue;
+				}
+				if (ctrl && key_pressed(KEY_C)) { clipboard_set_text(line.text); say("Copied.", true); continue; }
+				if (key_pressed(KEY_SPACE)) { say(line.text, true); continue; }
+			}
+			if (!m.monitor()) {
+				int n = m.selected_item;
+				if (n >= 0 && n < int(lines.length())) focus_review_line(ch, lines[uint(n)]);
+				return;
+			}
+		}
+	}
+}
+
+void run_message_review(NetClient@ nc) {
+	if (@nc.offline != null) nc.offline.elapsed.pause();
+	review_channel(nc);
+	if (@nc.offline != null) nc.offline.elapsed.resume();
+}

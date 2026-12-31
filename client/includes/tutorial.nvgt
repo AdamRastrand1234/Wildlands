@@ -29,6 +29,9 @@ void run_interactive_tutorial(ClientProfile@ prof) {
 	int snap_turns_done = 0;
 	bool bufs_switched = false;
 	timer step_timer;
+	uint held_direction = 0;
+	bool walking = false;
+	TileProgress stride;
 	timer frame_timer;
 
 	say(prof.key_hint("Welcome to the Wildlands tutorial. Turn twice using {turn_left} or {turn_right} and listen to your heading. Press Escape to exit."), true);
@@ -50,35 +53,27 @@ void run_interactive_tutorial(ClientProfile@ prof) {
 
 		// Movement on Stage >= 2
 		if (stage >= 2) {
-			double mx = 0.0, my = 0.0;
-			uint mask = travel_input_mask(prof, shift, false, false);
-			if ((mask & IN_FWD) != 0) {
-				mx += bearing_x(double(fac));
-				my += bearing_y(double(fac));
-			}
-			if ((mask & IN_BACK) != 0) {
-				mx -= bearing_x(double(fac));
-				my -= bearing_y(double(fac));
-			}
-			if ((mask & IN_LEFT) != 0) { mx -= bearing_x(double(fac + 90)); my -= bearing_y(double(fac + 90)); }
-			if ((mask & IN_RIGHT) != 0) { mx += bearing_x(double(fac + 90)); my += bearing_y(double(fac + 90)); }
-			double mag = sqrt(mx * mx + my * my);
-			if (mag > 0.01) {
-				mx /= mag; my /= mag;
-				double nx = clampd(px + mx * WALK_SPEED_PER_SEC * dt, 2.0, 28.0);
-				double ny = clampd(py + my * WALK_SPEED_PER_SEC * dt, 2.0, 28.0);
+			double mx, my;
+			uint mask = limit_step(travel_input_mask(prof, shift, key_down(KEY_LCTRL) || key_down(KEY_RCTRL),
+				key_down(KEY_LALT) || key_down(KEY_RALT)), held_direction, prof.step_only);
+			bool moving = tile_direction(mask, fac, mx, my);
+			uint64 interval = (mask & IN_SPRINT) != 0 ? SPRINT_STEP_MS : WALK_STEP_MS;
+			if (moving && (!walking || step_timer.elapsed >= interval)) {
+				step_timer.restart();
+				int nx, ny;
+				stride.advance(round_coord(px), round_coord(py), mx, my, !walking, nx, ny);
 				string mat;
-				if (!tut_map.blocked_by_wall(nx, ny, pz, PLAYER_RADIUS, mat)) {
+				if (nx < 2 || nx > 28 || tut_map.blocked_by_wall(nx, py, pz, PLAYER_RADIUS, mat)) nx = round_coord(px);
+				if (ny < 2 || ny > 28 || tut_map.blocked_by_wall(nx, ny, pz, PLAYER_RADIUS, mat)) ny = round_coord(py);
+				if (nx != px || ny != py) {
 					px = nx; py = ny;
-					if (step_timer.elapsed >= 400) {
-						step_timer.restart();
-						g_audio.play_local_footstep(tut_map.surface_at(px, py, pz));
-					}
-				} else if (step_timer.elapsed >= 450) {
-					step_timer.restart();
+					g_audio.play_local_footstep(tut_map.surface_at(px, py, pz));
+				} else {
+					stride.reset();
 					g_audio.play_ui_cue("steps/wall_bump_stone.ogg", 0.7f);
 				}
 			}
+			walking = moving;
 		}
 
 		// Stage checks
@@ -94,7 +89,7 @@ void run_interactive_tutorial(ClientProfile@ prof) {
 		} else if (stage == 1 && aim_err <= 22.0) {
 			stage = 2;
 			g_audio.play_ui_cue("multi/level_up.ogg", 0.75f);
-			say(prof.key_hint("You are facing the fire. Hold {move_fwd} or Up Arrow to walk towards it. Listen for the change from dirt to grass."), true);
+			say(prof.key_hint("You are facing the fire. " + (prof.step_only ? "Tap {move_fwd} once per step." : "Hold {move_fwd} to walk towards it.") + " Listen for the change from dirt to grass."), true);
 		} else if (stage == 2 && dist_fire <= 2.4) {
 			stage = 3;
 			g_audio.play_ui_cue("multi/level_up.ogg", 0.75f);

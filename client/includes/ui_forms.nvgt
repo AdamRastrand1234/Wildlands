@@ -219,7 +219,7 @@ bool show_custom_server_form(string&inout host, uint16&inout port, ui_pump_fn@ p
 	return false;
 }
 
-bool show_text_prompt(const string&in title, const string&in caption, const string&in def_val, string&out out_val, uint max_len = 64, ui_pump_fn@ pump = null) {
+bool show_text_prompt(const string&in title, const string&in caption, const string&in def_val, string&out out_val, uint max_len = 64, ui_pump_fn@ pump = null, bool allow_empty = false) {
 	out_val = "";
 	audio_form f;
 	f.create_window(title, false, true);
@@ -238,7 +238,7 @@ bool show_text_prompt(const string&in title, const string&in caption, const stri
 		}
 		if (f.is_pressed(f_ok)) {
 			out_val = strip_control_chars(f.get_text(f_in), max_len);
-			if (out_val.length() == 0) {
+			if (!allow_empty && out_val.length() == 0) {
 				g_audio.play_ui_cue("error.ogg", 0.8f);
 				say("Input cannot be empty.", true);
 				continue;

@@ -103,7 +103,17 @@ class WalkingTrip {
 	}
 }
 
+class ShellDive {
+	string slug;
+	double x, y, z;
+	int heading = -1, collected = 0;
+	uint64 start, ends, next_find, next_ping;
+	bool low_air = false;
+}
+
 class PlayerSession {
+	ShellDive@ dive;
+	uint64 dive_ready = 0;
 	uint64 peer_id = 0;
 	SurvivorMind@ survivor;
 	ArenaVisit@ arena;
@@ -118,6 +128,7 @@ class PlayerSession {
 	uint64 last_hurt = 0;
 	uint64 next_travel = 0;
 	uint64 next_use = 0;
+	bool use_delay_announced = false;
 	uint64 next_trade = 0;
 	uint64 next_drop = 0;
 	uint64 duel_invite_until = 0;
@@ -149,13 +160,14 @@ class PlayerSession {
 
 	uint input_mask = 0;
 	bool jump_pending = false;
+	uint pending_step = 0;
+	uint64 last_input_ms = 0;
+	bool trail_client = false;
 	bool blocking = false;
 	uint64 block_until_ms = 0;
 	uint64 last_move_ms = 0;
 	bool was_moving = false;
-	double step_rem_x = 0.0;
-	double step_rem_y = 0.0;
-	uint64 last_step_sfx_ms = 0;
+	TileProgress stride;
 	uint64 last_wall_bump_ms = 0;
 	uint64 last_attack_ms = 0;
 	uint64 last_gather_ms = 0;
@@ -434,6 +446,7 @@ class WildlifeMob {
 	uint64 windup_end_ms = 0;
 	uint64 next_attack_ms = 0;
 	uint64 next_sound_ms = 0;
+	uint64 next_footfall = 0;
 	bool is_bot = false;
 }
 

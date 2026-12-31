@@ -6,15 +6,19 @@ This page records how the keyboard and audio features were evaluated. For the ac
 
 When an action moves to a different key, the help text needs to move with it. International layouts and unusual characters are among the concerns in [Sam Tupy’s developer update](https://samtupy.com/blog/2024/03/stw-late-march-update-2/). In Wildlands, remapping the survey key changes its spoken lesson and the offline directions that mention it. Shift+F11 lets you rehearse those keys. The profile migration tests cover a player who already used Z, U and 4 for other actions.
 
-The [Legacy of the Wilds handbook](https://ltw.ancadper.com/rules.php) and an [older Blind Living guide](https://www.blindliving.club/blog/256) describe arrow-based travel and dedicated keys for checking individual needs. The two references differ on some navigation shortcuts. Wildlands offers an optional Arrow travel layout, a single-key health check, a combined report and a separate set of saved bindings for each layout.
+The [Legacy of the Wilds handbook](https://ltw.ancadper.com/rules.php) and an [older Blind Living guide](https://www.blindliving.club/blog/256) describe arrow-based travel and dedicated keys for checking individual needs. The two references differ on some navigation shortcuts. New Wildlands profiles use Arrow travel. Players can check a single need, read all vitals and keep separate bindings for both layouts.
 
 ## Inventory and sound
 
 A spoken list becomes easier to use when the first words identify the object. The player can decide when to hear the full explanation. We used the [Black Screen Gaming basic tasks index](https://blackscreengaming.com/stw/basics/index.php), [crafting guides](https://blackscreengaming.com/stw/crafting/index.php), [a two-hand crafting example](https://blackscreengaming.com/stw/crafting/bow_beginner.php) and [the fire guide](https://blackscreengaming.com/stw/basics/fire_firestarter1.php) as references for common audio-game tasks.
 
-In Wildlands, press Tab to change categories, type the first letters of an item, then press Space for details. U checks the ingredients in your hands against the recipe catalogue. The cast net and fishing rod have different cues and timing windows. All essential fishing cues also have a spoken message.
+In Wildlands, press Tab to change categories, type the first letters of an item, then press Space for details. T checks recipes for held ingredients in Arrow travel. The Wildlands layout uses U. The cast net and fishing rod have different cues and timing windows. All essential fishing cues also have a spoken message.
 
 ## Orientation and conversation
+
+Distance in the tracker counts grid steps. Moving diagonally one tile east and one tile north takes one step. In the field, Shift+Q uses the same local route search as the offline guides and turns toward the next stretch of walkable ground. The player chooses when to walk. Q restores direct facing. Underwater, the target and beacon pings pause so the next oyster bearing can be heard.
+
+Shift+F12 opens the message list at your previous reading position. Messages that arrive during review stay available when you refresh. F2 gives each line's age and channel. Search, copy and repeat operate on the selected line.
 
 The [directions index](https://blackscreengaming.com/stw/maps/directions/index.php) and [this study of nonvisual social interaction](https://www.mdpi.com/2813-2084/4/2/25) informed the questions we tested. Can you inspect a ledge without moving? Can you find one object among several? Can you tell that someone has gestured if the sound is muted? The terrain cursor, named interactions and local gesture text address those tasks.
 

@@ -397,7 +397,8 @@ class AudioEngine {
 		}
 
 		// 3. Weather rain layer (softens under roof / indoor cover)
-		float rain_target = is_raining ? (under_roof ? 0.22f : 0.55f) : 0.0f;
+		bool underwater = desired == "water/below.ogg";
+		float rain_target = !is_raining ? 0.0f : underwater ? 0.08f : under_roof ? 0.22f : 0.55f;
 		if (is_raining && @rain_loop == null) {
 			pack_file@ source;
 			string full = resolve_cue("ambience/rain_loop.ogg", source);
@@ -430,6 +431,7 @@ class AudioEngine {
 				if (slot < 0) continue;
 				MapEmitter@ em = active_map.emitters[i];
 				float base_vol = emitter_gain(em, px, py, pz);
+				if (underwater) base_vol *= 0.2f;
 				if (base_vol > 0 && active_map.segment_occluded(px, py, pz + 1.2, em.x, em.y, em.z + 0.8)) base_vol *= 0.45f;
 				pool.set_sound_volume(slot, linear_to_db(base_vol));
 			}

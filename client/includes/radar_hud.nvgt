@@ -39,8 +39,69 @@ void speak_vitals_hud(NetClient@ nc) {
 		+ "." + frac + (nc.resting ? " Resting." : "") + " " + tod + ", " + weather + ".", true);
 }
 
-void speak_quick_status(NetClient@ nc, const string&in id) {
+string time_and_weather(NetClient@ nc) {
+	string line = nc.is_night ? "Night" : "Daylight";
+	line += nc.is_raining ? ", raining." : ", clear.";
+	int t = nc.daylight_second;
+	if (t >= 0 && nc.map_loaded && nc.map.time_mode != "day" && nc.map.time_mode != "night") {
+		int remaining = t < 720 ? 720 - t : 1200 - t;
+		line += (t < 720 ? " Dusk in " : " Dawn in ") + format_uptime_words(uint64(remaining)) + ".";
+	}
+	return line;
+}
+
+void speak_conditions(NetClient@ nc) {
+	if (!nc.snap_received || !nc.map_loaded) { say("Waiting for world state.", true); return; }
+	double z; string material; bool deep, roof;
+	nc.map.find_support_at(nc.my_x, nc.my_y, nc.my_z, z, material, deep, roof);
+	string line = time_and_weather(nc);
+	if (nc.dive_seconds > 0) line = format_uptime_words(uint64(nc.dive_seconds)) + " of air. " +
+		(nc.dive_bearing < 0 ? "Searching. " : "Oyster at " + nc.dive_bearing + " degrees. ") + line;
+	if (roof) line += " Under cover.";
+	if (nc.dive_seconds == 0) {
+		if (nc.at_lit_fire()) line += " By a lit fire.";
+		if (nc.left_hand_id == "torch" || nc.right_hand_id == "torch") line += " Holding a lit torch.";
+		if (nc.equipped_armor_id == "winter_coat") line += " Wearing a winter coat.";
+	}
+	if (nc.map.is_safe_at(nc.my_x, nc.my_y, nc.my_z)) line += " Safe zone.";
+	if (nc.resting) line += " Resting.";
+	if (nc.my_fractured) line += " Fractured leg.";
+	if (nc.profile.stat_sounds) g_audio.play_ui_cue("ui/clock.ogg", 0.4f);
+	say(line, true);
+}
+
+string food_on_hand(NetClient@ nc) {
+	string line;
+	int unsafe_count = 0;
+	for (uint i = 0; i < g_items.length(); i++) {
+		ItemDef@ food = g_items[i];
+		if (food.category != "food") continue;
+		int n = nc.count_inv(food.id);
+		if (n < 1) continue;
+		if (food.heal_hp < 0) { unsafe_count += n; continue; }
+		line += " " + food.name + ", " + n + ".";
+	}
+	if (line == "") line = " No ready food.";
+	if (unsafe_count > 0) line += " Raw portions, " + unsafe_count + ". Cook first to avoid damage.";
+	return line;
+}
+
+string drinks_on_hand(NetClient@ nc) {
+	string line = " Full flasks, " + nc.count_inv("water_flask_full") + ". Empty, " + nc.count_inv("water_flask_empty") + ".";
+	int tea = nc.count_inv("tea");
+	if (tea > 0) line += " Hot herbal tea, " + tea + ".";
+	return line;
+}
+
+void speak_quick_status(NetClient@ nc, const string&in id, bool detail = false) {
 	if (!nc.snap_received) { say("Waiting for world state.", true); return; }
+	if (detail && id == "warmth") { speak_conditions(nc); return; }
+	if (@nc.profile != null && nc.profile.stat_sounds) g_audio.play_ui_cue("ui/stat_" + id + ".ogg", 0.46f);
+	if (detail) {
+		if (id == "hydration") { say("Thirst " + (100 - nc.my_thirst) + " percent." + drinks_on_hand(nc), true); return; }
+		if (id == "food") { say("Hunger " + (100 - nc.my_hunger) + " percent." + food_on_hand(nc), true); return; }
+		if (id == "energy") { say("Energy " + nc.my_stamina + " percent. " + (nc.my_fractured ? "Leg fractured." : nc.my_stamina <= 5 ? "Too tired to sprint." : "Ready to sprint."), true); return; }
+	}
 	if (id == "health") say("Health " + nc.my_hp + " percent." + (nc.my_fractured ? " Fractured leg." : ""), true);
 	if (id == "hydration") say("Hydration " + nc.my_thirst + " percent." + (nc.my_thirst <= 25 ? " Drink soon." : ""), true);
 	if (id == "food") say("Food " + nc.my_hunger + " percent." + (nc.my_hunger <= 25 ? " Eat soon." : ""), true);
@@ -54,21 +115,22 @@ void check_status_keys(NetClient@ nc, ClientProfile@ p, bool shift) {
 		else speak_vitals_hud(nc);
 	}
 	if (!p.arrow_layout) return;
-	if (p.key_pressed_bind("food")) speak_quick_status(nc, "food");
-	if (p.key_pressed_bind("hydration")) speak_quick_status(nc, "hydration");
-	if (p.key_pressed_bind("energy")) speak_quick_status(nc, "energy");
-	if (p.key_pressed_bind("warmth")) speak_quick_status(nc, "warmth");
+	if (p.key_pressed_bind("food")) speak_quick_status(nc, "food", shift);
+	if (p.key_pressed_bind("hydration")) speak_quick_status(nc, "hydration", shift);
+	if (p.key_pressed_bind("energy")) speak_quick_status(nc, "energy", shift);
+	if (p.key_pressed_bind("warmth")) speak_quick_status(nc, "warmth", shift);
 }
 
 void speak_coords_hud(NetClient@ nc) {
 	if (!nc.snap_received) return;
 	string surf = nc.map_loaded ? nc.map.surface_at(nc.my_x, nc.my_y, nc.my_z) : "ground";
 	double sz; string ss; bool dw, ur;
-	bool air = nc.map_loaded && !nc.map.find_support_at(nc.my_x, nc.my_y, nc.my_z, sz, ss, dw, ur) && (@nc.map.find_stair_at(nc.my_x, nc.my_y, nc.my_z) == null);
+	bool air = nc.map_loaded && (!nc.map.find_support_at(nc.my_x, nc.my_y, nc.my_z, sz, ss, dw, ur) || nc.my_z > sz + 0.25) && (@nc.map.find_stair_at(nc.my_x, nc.my_y, nc.my_z) == null);
 	string mname = nc.current_map_name.length() > 0 ? nc.current_map_name + ", " : "";
 	say(mname + nc.cur_zone + ", X " + int(nc.my_x + 0.5) + ", Y " + int(nc.my_y + 0.5) + ", Z " + int(nc.my_z + (nc.my_z < 0 ? -0.5 : 0.5)) + ", " + (air ? "in mid-air" : ("standing on " + surf)) + ".", true);
 }
 
 void speak_compass_hud(NetClient@ nc) {
+	if (@nc.profile != null && nc.profile.stat_sounds) g_audio.play_ui_cue("ui/heading.ogg", 0.45f);
 	say("Facing " + compass_name(double(nc.my_facing)) + ", " + nc.my_facing + " degrees.", true);
 }

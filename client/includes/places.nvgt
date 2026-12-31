@@ -1,0 +1,112 @@
+// Local notebook. No name or address ever becomes part of a filesystem path.
+class PlaceBook {
+	string path, scope;
+	string[] other_rows;
+	TrackerTarget@[] places;
+
+	bool load(NetClient@ nc) {
+		places.resize(0); other_rows.resize(0);
+		path = nc.profile.app_dir() + "/places.txt";
+		scope = wire_escape(@nc.offline == null ? nc.host.lower() + ":" + nc.port : "offline") +
+			"|" + wire_escape(nc.my_name.lower()) + "|" + wire_escape(nc.current_map_slug) + "|";
+		if (!file_exists(path) && file_exists(path + ".bak") && !file_copy(path + ".bak", path, true)) return false;
+		if (!file_exists(path)) return true;
+		string[]@ rows = split_keep_empty(file_get_contents(path).replace("\r", "", true), "\n");
+		if (rows.length() == 0 || rows[0] != "PLACES1") return false;
+		for (uint i = 1; i < rows.length(); i++) {
+			if (rows[i] == "") continue;
+			if (!rows[i].starts_with(scope)) { other_rows.insert_last(rows[i]); continue; }
+			string[]@ fields = split_keep_empty(rows[i].substr(scope.length()), "|");
+			if (fields.length() != 4) return false;
+			TrackerTarget rt;
+			rt.label = strip_control_chars(wire_unescape(fields[0]), 48).trim_whitespace();
+			rt.x = safe_double(fields[1], -1, 5001, -1);
+			rt.y = safe_double(fields[2], -1, 5001, -1);
+			rt.z = safe_double(fields[3], -101, 501, -101);
+			if (rt.label == "" || rt.x < 0 || rt.y < 0 || rt.z < -100) return false;
+			rt.stable_id = "place:" + rt.label.lower();
+			places.insert_last(rt);
+		}
+		return true;
+	}
+
+	bool save(ClientProfile@ p) {
+		string data = "PLACES1\n";
+		for (uint i = 0; i < other_rows.length(); i++) data += other_rows[i] + "\n";
+		for (uint i = 0; i < places.length(); i++) {
+			TrackerTarget@ rt = places[i];
+			data += scope + wire_escape(rt.label) + "|" + fmt2(rt.x) + "|" + fmt2(rt.y) + "|" + fmt2(rt.z) + "\n";
+		}
+		return p.write_atomic(path, data);
+	}
+
+	bool add(const string&in label, double x, double y, double z) {
+		TrackerTarget rt;
+		rt.label = strip_control_chars(label, 48).trim_whitespace();
+		if (rt.label == "") return false;
+		rt.stable_id = "place:" + rt.label.lower();
+		for (uint i = 0; i < places.length(); i++) if (rt.stable_id == places[i].stable_id) return false;
+		rt.x = x; rt.y = y; rt.z = z;
+		places.insert_last(rt);
+		return true;
+	}
+}
+
+void save_place(NetClient@ nc, double x, double y, double z) {
+	string slug = nc.current_map_slug, name;
+	if (!show_text_prompt("Save this position", "Place name", "", name, 48)) return;
+	if (nc.state != CONN_READY || nc.current_map_slug != slug) return;
+	PlaceBook book;
+	if (!book.load(nc)) { say("Could not read your places. Nothing changed.", true); return; }
+	if (!book.add(name, x, y, z)) { say("Choose a nonempty name you have not used here.", true); return; }
+	if (!book.save(nc.profile)) { say("Could not save your place.", true); return; }
+	g_audio.play_ui_cue("ui/mark.ogg", 0.6f);
+	say("Saved " + name + " at " + round_coord(x) + ", " + round_coord(y) + ", " + round_coord(z) + ".", true);
+}
+
+void run_places(NetClient@ nc) {
+	if (!nc.map_loaded || !nc.snap_received) { say("Waiting for your position.", true); return; }
+	string slug = nc.current_map_slug;
+	PlaceBook book;
+	if (!book.load(nc)) { say("Could not read your places. Nothing changed.", true); return; }
+	menu m;
+	init_std_menu(m, nc.current_map_name + ". My places. " + book.places.length() + " saved. Enter to track, Delete to remove.");
+	m.add_item("Save my current position", "here");
+	if (@g_tracker.landmark != null && g_tracker.active_map_slug == slug) m.add_item("Save the marker at " + g_tracker.landmark.label, "marker");
+	for (uint i = 0; i < book.places.length(); i++) m.add_item(target_line(nc, book.places[i]), "" + i);
+	m.add_item("Back", "__back");
+	while (m.monitor()) {
+		wait(5); pump_menu_net(nc);
+		if (nc.state != CONN_READY || slug != nc.current_map_slug) return;
+		if (!key_pressed(KEY_DELETE) || m.focused_item < 0) continue;
+		int idx = safe_int(m.get_item_id(m.focused_item), -1, int(book.places.length()) - 1, -1);
+		if (idx < 0) continue;
+		TrackerTarget@ rt = book.places[uint(idx)];
+		menu confirm;
+		init_std_menu(confirm, "Remove " + rt.label + " from your places?");
+		confirm.add_item("Keep it", "__back");
+		confirm.add_item("Remove", "remove");
+		if (choose_field_item(confirm, nc) != "remove" || slug != nc.current_map_slug) return;
+		book.places.remove_at(uint(idx));
+		if (!book.save(nc.profile)) { say("Could not save your places.", true); return; }
+		if (rt.stable_id == g_tracker.active_id) g_tracker.reset();
+		say("Removed " + rt.label + ".", true);
+		return;
+	}
+	string id = m.selected_item_id;
+	if (nc.state != CONN_READY || slug != nc.current_map_slug || id == "" || id == "__back") return;
+	if (id == "here") { save_place(nc, nc.my_x, nc.my_y, nc.my_z); return; }
+	if (id == "marker" && @g_tracker.landmark != null) {
+		TrackerTarget@ mark = g_tracker.landmark;
+		save_place(nc, mark.x, mark.y, mark.z);
+		return;
+	}
+	int n = safe_int(id, -1, int(book.places.length()) - 1, -1);
+	if (n < 0) return;
+	TrackerTarget@ target = book.places[uint(n)];
+	if (target.x >= nc.map.width || target.y >= nc.map.height || target.z < nc.map.min_z || target.z > nc.map.max_z) {
+		say("That position is outside this map.", true); return;
+	}
+	g_tracker.set_target(nc, target, true);
+	g_tracker.read_tracked(nc);
+}

@@ -5,6 +5,42 @@
 #include "protocol.nvgt"
 #include "compass.nvgt"
 
+// Shared by authoritative movement and the training clearing. A diagonal
+// advances one cell on each axis. Carry fractional motion between steps.
+bool tile_direction(uint mask, int heading, double&out dx, double&out dy) {
+	int forward = ((mask & IN_FWD) != 0 ? 1 : 0) - ((mask & IN_BACK) != 0 ? 1 : 0);
+	int right = ((mask & IN_RIGHT) != 0 ? 1 : 0) - ((mask & IN_LEFT) != 0 ? 1 : 0);
+	dx = 0; dy = 0;
+	if (forward == 0 && right == 0) return false;
+	dx = forward * bearing_x(heading) + right * bearing_x(wrap_deg(heading + 90));
+	dy = forward * bearing_y(heading) + right * bearing_y(wrap_deg(heading + 90));
+	double scale = abs(dx) > abs(dy) ? abs(dx) : abs(dy);
+	dx /= scale; dy /= scale;
+	return true;
+}
+
+// Preserve the fractional part of a stride between taps on the same
+// bearing. Starting in another direction should never inherit a sideways
+// fraction from the previous walk.
+class TileProgress {
+	double carry_x = 0, carry_y = 0;
+	double last_x = 0, last_y = 0;
+
+	void reset() {
+		carry_x = 0; carry_y = 0;
+		last_x = 0; last_y = 0;
+	}
+
+	void advance(int x, int y, double dx, double dy, bool starting, int&out tx, int&out ty) {
+		if (starting && (abs(dx - last_x) > 0.00001 || abs(dy - last_y) > 0.00001)) reset();
+		last_x = dx; last_y = dy;
+		double aim_x = double(x) + dx + carry_x;
+		double aim_y = double(y) + dy + carry_y;
+		tx = round_coord(aim_x); ty = round_coord(aim_y);
+		carry_x = aim_x - double(tx); carry_y = aim_y - double(ty);
+	}
+}
+
 class MapSpawn {
 	string label;
 	double x = 10.0, y = 10.0, z = 0.0;

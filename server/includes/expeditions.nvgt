@@ -226,10 +226,12 @@ void expedition_fish(ServerCtx@ ctx, PlayerSession@ ps, uint64 now) {
 		ps.net_cast = net;
 		ps.cast_x = ps.x;
 		ps.cast_y = ps.y;
-		ps.fish_bite = now + uint64(net ? random(10000, 14000) : random(3300, 8000));
+		bool lure = !net && ps.hand_item_id(3 - ps.active_hand) == "shell_lure";
+		ps.fish_bite = now + uint64(net ? random(10000, 14000) : (lure ? random(2100, 3200) : random(3300, 8000)));
+		if (lure) ctx.send_sfx_to(ps, "self", "water/lure.ogg", ps.x, ps.y, ps.z, 0.6);
 		ps.fish_escape = ps.fish_bite + (net ? 6500 : 3000);
 		ctx.broadcast_sfx_3d(mi.slug, "actors", net ? "world/net.ogg" : "world/cast.ogg", ps.x, ps.y, ps.z, 0.8, 15);
-		ctx.send_speech(ps, MBUF_GAME, false, net ? "Net cast. Stand still." : "Cast. Hold still.",
+		ctx.send_speech(ps, MBUF_GAME, false, net ? "Net cast. Stand still." : (lure ? "Lure cast. Hold still." : "Cast. Hold still."),
 			net ? "Use {use_hand} when you hear a splash." : "Press {use_hand} when you hear a bite.");
 		return;
 	}

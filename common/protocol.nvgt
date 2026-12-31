@@ -45,6 +45,12 @@ string pkt_4(const string&in op, const string&in a, const string&in b, const str
 	return op + FIELD_SEP + a + FIELD_SEP + b + FIELD_SEP + c;
 }
 
+// Advertise before authentication so the first world snapshot and step use
+// the right format. Field three retains the legacy source flag.
+string client_hello() {
+	return pkt_5("HELLO", "" + PROTO_VERSION, GAME_VERSION, "0", "trail");
+}
+
 string pkt_5(const string&in op, const string&in a, const string&in b, const string&in c, const string&in d) {
 	return op + FIELD_SEP + a + FIELD_SEP + b + FIELD_SEP + c + FIELD_SEP + d;
 }

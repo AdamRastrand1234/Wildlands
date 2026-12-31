@@ -83,7 +83,7 @@ class OfflineGame {
 		player.ip = "offline";
 		ctx.sessions.insert_last(player);
 		elapsed.restart();
-		handle_control_packet(ctx, player, pkt_parse(pkt_3("HELLO", "" + PROTO_VERSION, GAME_VERSION)), 0, int64(TIME_STAMP));
+		handle_control_packet(ctx, player, pkt_parse(client_hello()), 0, int64(TIME_STAMP));
 		complete_login(ctx, player, acc, "", 1);
 		populate_survivors(ctx);
 		restore_offline_condition(ctx, player);

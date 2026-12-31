@@ -20,6 +20,7 @@ string resource_tip(ServerCtx@ ctx, PlayerSession@ human, const string&in topic)
 	else if (topic == "stone") thing = "Stone";
 	else if (topic == "iron") thing = "Iron ore";
 	else if (topic == "water") thing = "Water";
+	else if (topic == "dive") thing = "Deep water";
 	double best = 1e6, tx = 0, ty = 0, tz = 0;
 	ResourceNode@ first_ready;
 	for (uint i = 0; i < mi.nodes.length(); i++) {
@@ -32,15 +33,17 @@ string resource_tip(ServerCtx@ ctx, PlayerSession@ human, const string&in topic)
 		double d = get_3d_distance(human.x, human.y, human.z, n.x, n.y, n.z);
 		if (d < best) { best = d; tx = n.x; ty = n.y; tz = n.z; }
 	}
-	if (topic == "water") {
+	if (topic == "water" || topic == "dive") {
 		for (uint i = 0; i < mi.map.waters.length(); i++) {
 			MapWater@ w = mi.map.waters[i];
+			if (topic == "dive" && w.depth != "deep") continue;
 			double x = clampd(human.x, w.min_x, w.max_x), y = clampd(human.y, w.min_y, w.max_y);
 			double d = get_3d_distance(human.x, human.y, human.z, x, y, w.max_z);
 			if (d < best) { best = d; tx = x; ty = y; tz = w.max_z; }
 		}
 	}
 	if (best > 10000) {
+		if (topic == "dive") return "No deep water here. Check {landmarks} on your next map.";
 		if (topic == "water") return "No water here that I can see. Buy a flask at an outpost.";
 		if (@first_ready != null && first_ready.next_respawn_ms > ctx.world_ms) {
 			int seconds = int((first_ready.next_respawn_ms - ctx.world_ms + 999) / 1000);
@@ -50,6 +53,7 @@ string resource_tip(ServerCtx@ ctx, PlayerSession@ human, const string&in topic)
 	}
 	string height = abs(human.z - tz) < 1 ? "" : ", height " + round_coord(tz);
 	string tip = " Use {interact} there.";
+	if (topic == "dive") tip = " Shift {climb_down} dives. Turn toward the click, then {interact}.";
 	if (topic == "iron" || topic == "crystal") tip = " Take a pickaxe.";
 	return thing + ", " + talk_direction(human, tx, ty) + height + ", " + round_coord(tx) + ", " + round_coord(ty) + "." + tip;
 }

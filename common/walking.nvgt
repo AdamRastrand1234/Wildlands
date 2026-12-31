@@ -1,0 +1,48 @@
+#include "map.nvgt"
+
+bool can_walk_tile(WorldMap@ map, int x, int y, double z) {
+	string mat;
+	if (map.blocked_by_wall(x, y, z, PLAYER_RADIUS, mat) || @map.find_hazard_at(x, y, z) != null) return false;
+	double support; string surface; bool deep, roof;
+	return map.find_support_at(x, y, z + 0.6, support, surface, deep, roof) && !deep && abs(support - z) < 1.5;
+}
+
+// Breadth-first detour on a bounded patch. The route is reversed to pop
+// the next step cheaply. Never cut the corner of a wall or walk into a pit.
+void local_walking_path(WorldMap@ map, int sx, int sy, double z, int gx, int gy, int[]&out route) {
+	route.resize(0);
+	int width = map.width + 1;
+	// Allocate for the local search, even on a large builder map.
+	const int span = 49;
+	int ox = sx - 24, oy = sy - 24;
+	int start = 24 * span + 24;
+	int[] parent(span * span, -1);
+	int[] queue;
+	queue.insert_last(start);
+	parent[uint(start)] = start;
+	int best = start;
+	double best_dist = get_2d_distance(sx, sy, gx, gy);
+	int[] dx = {0, 1, 0, -1, 1, -1, -1, 1};
+	int[] dy = {1, 0, -1, 0, 1, 1, -1, -1};
+	for (uint head = 0; head < queue.length() && head < 640 && best_dist > 0; head++) {
+		int cur = queue[head];
+		int x = ox + cur % span, y = oy + cur / span;
+		for (uint i = 0; i < 8; i++) {
+			int nx = x + dx[i], ny = y + dy[i];
+			if (nx <= 0 || nx >= map.width || ny <= 0 || ny >= map.height) continue;
+			if (nx < ox || ny < oy || nx >= ox + span || ny >= oy + span) continue;
+			int key = (ny - oy) * span + nx - ox;
+			if (parent[uint(key)] != -1) continue;
+			if (!can_walk_tile(map, nx, ny, z)) { parent[uint(key)] = -2; continue; }
+			if (i >= 4 && (!can_walk_tile(map, nx, y, z) || !can_walk_tile(map, x, ny, z))) continue;
+			parent[uint(key)] = cur;
+			queue.insert_last(key);
+			double distance = get_2d_distance(nx, ny, gx, gy);
+			if (distance < best_dist) { best = key; best_dist = distance; }
+		}
+	}
+	while (best != start) {
+		route.insert_last((oy + best / span) * width + ox + best % span);
+		best = parent[uint(best)];
+	}
+}

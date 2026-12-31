@@ -1,5 +1,46 @@
 // The survey and action list use normal client snapshots. Only the server
 // decides whether a target can be used when the choice arrives.
+void read_surroundings(NetClient@ nc) {
+	if (!nc.snap_received || !nc.map_loaded) { say("Waiting for the map.", true); return; }
+	string[] sides = {"Ahead", "Right", "Behind", "Left"};
+	string line;
+	for (uint i = 0; i < sides.length(); i++) {
+		int direction = wrap_deg(nc.my_facing + int(i) * 90);
+		TerrainSample@ block = first_obstacle(nc.map, nc.my_x, nc.my_y, nc.my_z, direction);
+		line += sides[i] + ", ";
+		if (@block == null) line += "clear. ";
+		else {
+			int dx = abs(round_coord(block.x - nc.my_x)), dy = abs(round_coord(block.y - nc.my_y));
+			line += block.warning + ", " + distance_words(dx > dy ? dx : dy) + ". ";
+		}
+	}
+	describe_gear(line.trim_whitespace());
+}
+
+void run_character_status(NetClient@ nc) {
+	if (!nc.snap_received || !nc.map_loaded) { say("Waiting for your position.", true); return; }
+	menu m;
+	init_std_menu(m, nc.my_name + ", " + nc.current_map_name + ". Character status. Enter repeats a line.");
+	m.add_item("Health " + nc.my_hp + " percent." + (nc.my_fractured ? " Fractured leg." : ""), "health");
+	m.add_item("Food " + nc.my_hunger + ". Hunger " + (100 - nc.my_hunger) + " percent." + food_on_hand(nc), "food");
+	m.add_item("Hydration " + nc.my_thirst + ". Thirst " + (100 - nc.my_thirst) + " percent." + drinks_on_hand(nc), "drink");
+	m.add_item("Energy " + nc.my_stamina + " percent." + (nc.resting ? " Resting." : ""), "energy");
+	m.add_item("Warmth " + nc.my_warmth + " percent. " + time_and_weather(nc), "conditions");
+	if (nc.dive_seconds > 0) m.add_item("Air, " + format_uptime_words(uint64(nc.dive_seconds)) + ".", "air");
+	m.add_item(hands_summary(nc), "hands");
+	m.add_item("Pack, " + nc.inv.length() + " of " + MAX_INV_SLOTS + " slots. Arrows, " + nc.count_inv("arrow") + ".", "pack");
+	m.add_item(nc.cur_zone + ". " + probe_terrain(nc.map, nc.my_x, nc.my_y, nc.my_z).describe(true), "position");
+	TrackerTarget@ rt = g_tracker.selected(nc);
+	if (@rt != null) m.add_item("Target. " + target_line(nc, rt, true), "target");
+	if (nc.trail_server) m.add_item("Steps this session, " + nc.confirmed_steps + ".", "steps");
+	if (nc.expeditions && !nc.is_guest) m.add_item(journal_summary(nc), "journal");
+	m.add_item("Back", "__back");
+	if (@nc.offline != null) nc.offline.elapsed.pause();
+	string id = choose_field_item(m, nc);
+	if (@nc.offline != null) nc.offline.elapsed.resume();
+	if (id != "" && nc.state == CONN_READY) describe_gear(m.get_item_text(m.selected_item));
+}
+
 void run_gestures(NetClient@ nc) {
 	menu m;
 	init_std_menu(m, "Gestures. Players within sixteen steps can hear you.");
@@ -42,7 +83,7 @@ NearbyChoice@[] nearby_choices(NetClient@ nc) {
 		TrackerTarget@ rt = list[i];
 		string id = nearby_id(nc, rt);
 		if (id == "") continue;
-		string position = describe_target(rt.label, nc.my_facing, nc.my_x, nc.my_y, nc.my_z, rt.x, rt.y, rt.z);
+		string position = target_line(nc, rt);
 		if (id.starts_with("obj:")) {
 			for (uint j = 0; j < nc.objs.length(); j++) {
 				ClientObj@ o = nc.objs[j];
@@ -72,6 +113,24 @@ NearbyChoice@[] nearby_choices(NetClient@ nc) {
 	return result;
 }
 
+void use_tracker_selection(NetClient@ nc) {
+	if (!nc.field_actions || is_pk_map(nc.current_map_slug)) { say("Not available here.", true); return; }
+	// A newly browsed item takes priority over an older tracked object.
+	// An expired focus must never redirect an action to that older object.
+	TrackerTarget@ t = g_tracker.focused_id != "" && g_tracker.focused_id != g_tracker.active_id ?
+		g_tracker.find_by_id(nc, g_tracker.focused_id, TRACKER_MAX_DIST) : g_tracker.selected(nc);
+	if (@t == null) { say("Nothing selected.", true); return; }
+	string id = nearby_id(nc, t);
+	if (t.stable_id.starts_with("prt:")) id = "portal:" + t.stable_id.substr(4);
+	NearbyChoice@[] actions = nearby_choices(nc);
+	for (uint i = 0; i < actions.length(); i++) {
+		if (actions[i].id != id) continue;
+		nc.send_control(pkt_4("ACT", "inspect", nc.current_map_slug, id));
+		return;
+	}
+	say("Cannot use " + t.label + " from here. " + target_line(nc, t), true);
+}
+
 void run_nearby_actions(NetClient@ nc) {
 	string slug = nc.current_map_slug;
 	NearbyChoice@[] choices = nearby_choices(nc);
@@ -91,13 +150,14 @@ void run_nearby_menu(NetClient@ nc) {
 	while (nc.state == CONN_READY && slug == nc.current_map_slug) {
 		TrackerTarget@[] list = g_tracker.collect(nc, cat);
 		menu m;
-		init_std_menu(m, "Nearby. " + tracker_cat_name(cat) + ", " + list.length() + ". Tab for categories. Space to listen. Enter to track.");
+		init_std_menu(m, "Nearby. " + tracker_cat_name(cat) + ", " + list.length() + (nc.profile.brief_lists ? "." : ". Tab for categories. Space to listen. Enter to track."));
 		for (uint i = 0; i < list.length(); i++) {
 			TrackerTarget@ rt = list[i];
-			m.add_item(describe_target(rt.label, nc.my_facing, nc.my_x, nc.my_y, nc.my_z, rt.x, rt.y, rt.z), rt.stable_id);
+			m.add_item(target_line(nc, rt), rt.stable_id);
 		}
 		if (list.length() == 0) m.add_item("None in range. Tab to switch.", "__empty");
 		bool refresh = false;
+		int last_focus = -1;
 		while (nc.state == CONN_READY && slug == nc.current_map_slug) {
 			wait(5); pump_menu_net(nc);
 			if (nc.state != CONN_READY || slug != nc.current_map_slug) return;
@@ -108,12 +168,15 @@ void run_nearby_menu(NetClient@ nc) {
 			if (key_pressed(KEY_SPACE) && m.focused_item >= 0 && list.length() > 0) {
 				TrackerTarget@ t = g_tracker.find_by_id(nc, m.get_item_id(m.focused_item), TRACKER_MAX_DIST);
 				if (@t == null) { say("No longer in range.", true); continue; }
-				g_audio.play_world_sfx("world", "ui/sonar_ping.ogg", t.x, t.y, t.z, 0.9f, true);
-				string line = describe_target(t.label, nc.my_facing, nc.my_x, nc.my_y, nc.my_z, t.x, t.y, t.z);
-				if (nc.map.segment_occluded(nc.my_x, nc.my_y, nc.my_z + 1, t.x, t.y, t.z + 1)) line += " Behind a barrier.";
+				listen_to_target(nc, t);
+				string line = target_line(nc, t, true);
 				say(line, true); continue;
 			}
 			if (!m.monitor()) break;
+			if (nc.profile.focus_sounds && m.focused_item != last_focus && m.focused_item >= 0 && list.length() > 0) {
+				last_focus = m.focused_item;
+				listen_to_target(nc, g_tracker.find_by_id(nc, m.get_item_id(last_focus), TRACKER_MAX_DIST));
+			}
 		}
 		if (refresh) continue;
 		if (m.selected_item_id == "" || m.selected_item_id == "__empty" || slug != nc.current_map_slug || nc.state != CONN_READY) return;

@@ -166,8 +166,10 @@ void speak_context_help() {
 void run_world_session() {
 	g_audio.set_menu_music(false);
 	g_tracker.reset();
+	g_tracker.cur_category = TRK_CAT_ALL;
+	string tracked_map = g_net.current_map_slug;
 	if (@g_net.offline != null && g_net.offline.first_visit) {
-		string tip = g_profile.key_hint("Welcome to Wildlands. {ooc} opens bot chat. {expeditions} for travel, trade and PK. {help} for keyboard help.");
+		string tip = g_profile.key_hint("Welcome to Wildlands. {move_fwd} walks forward. {inventory} opens your pack. {scan} lists nearby objects. {help} for controls.");
 		add_buffer(BUF_SYSTEM, tip);
 		say(tip, false);
 	}
@@ -178,6 +180,8 @@ void run_world_session() {
 	timer attack_repeat;
 	bool held_attack = false;
 	uint last_sent_mask = 999;
+	uint held_direction = 0;
+	bool turning = false;
 	int last_sent_facing = -1;
 	bool was_moving = false;
 
@@ -189,6 +193,10 @@ void run_world_session() {
 
 		g_net.pump();
 		if (g_net.state != CONN_READY) break;
+		if (tracked_map != g_net.current_map_slug) {
+			g_tracker.reset();
+			tracked_map = g_net.current_map_slug;
+		}
 		if (g_tracker.keep_facing && manual_turn_held(g_profile, key_down(KEY_LSHIFT) || key_down(KEY_RSHIFT)))
 			g_tracker.keep_facing = false;
 		g_tracker.tick(g_net);
@@ -302,8 +310,13 @@ void run_world_session() {
 			run_modal_chat_input(g_net, "/");
 			continue;
 		}
-		if (ctrl && key_pressed(KEY_M)) { buffer_toggle_mute(); continue; }
+		if (ctrl && key_pressed(KEY_M)) { toggle_message_channel(g_profile, buffer_at); continue; }
 		if (ctrl && key_pressed(KEY_C)) { buffer_copy_focused(); continue; }
+		if (ctrl && !alt && !g_net.map_builder_active && g_profile.key_pressed_bind("combine")) {
+			g_net.send_input(0, g_net.my_facing);
+			quick_combine(g_net);
+			continue;
+		}
 		if (ctrl && !g_net.map_builder_active && key_pressed(KEY_DELETE)) { g_net.send_control("ACT|demolish"); continue; }
 
 		if (!g_net.map_builder_active && !ctrl && !alt) {
@@ -319,36 +332,44 @@ void run_world_session() {
 			}
 			if (g_profile.key_pressed_bind("landmarks")) {
 				g_net.send_input(0, g_net.my_facing);
-				run_landmarks(g_net);
+				if (shift) run_places(g_net);
+				else run_landmarks(g_net);
 				continue;
 			}
 			if (g_profile.key_pressed_bind("journal")) {
 				g_net.send_input(0, g_net.my_facing);
-				run_journal_menu(g_net);
+				if (shift) run_character_status(g_net);
+				else run_journal_menu(g_net);
 				continue;
 			}
 			if (g_profile.key_pressed_bind("target")) g_tracker.nearest(g_net, shift ? TRK_CAT_ANIMALS : TRK_CAT_PLAYERS);
 			if (g_profile.key_pressed_bind("face")) {
-				if (shift && @g_net.offline != null && is_pk_map(g_net.current_map_slug)) g_tracker.toggle_facing(g_net);
+				if (shift && !is_pk_map(g_net.current_map_slug)) g_tracker.face_path(g_net);
+				else if (shift && @g_net.offline != null) g_tracker.toggle_facing(g_net);
 				else g_tracker.face(g_net);
 			}
 			if (g_profile.key_pressed_bind("score")) {
-				if (is_pk_map(g_net.current_map_slug)) g_net.send_control("PK|status");
+				if (shift) speak_conditions(g_net);
+				else if (is_pk_map(g_net.current_map_slug)) g_net.send_control("PK|status");
 				else if (g_net.expeditions && !g_net.is_guest) say(journal_summary(g_net), true);
 				else speak_vitals_hud(g_net);
 			}
 		}
 
 		// Modal Chat trigger
-		if (g_profile.key_pressed_bind("chat")) {
+		if (!ctrl && !alt && g_profile.key_pressed_bind("chat")) {
 			g_net.send_input(0, g_net.my_facing);
 			run_modal_chat_input(g_net);
 			continue;
 		}
 
-		// Status, STW Tracker & Online Keys
+		// Status, tracking and online commands
 		if (!ctrl && !alt && !g_net.map_builder_active) check_status_keys(g_net, g_profile, shift);
-		if (g_profile.key_pressed_bind("coords")) speak_coords_hud(g_net);
+		if (!ctrl && !alt && g_profile.key_pressed_bind("coords")) {
+			if (shift && g_net.map_loaded && g_net.snap_received)
+				say(probe_terrain(g_net.map, g_net.my_x, g_net.my_y, g_net.my_z).describe(true), true);
+			else speak_coords_hud(g_net);
+		}
 		if (g_profile.key_pressed_bind("compass")) speak_compass_hud(g_net);
 		if (g_profile.key_pressed_bind("trk_next")) {
 			if (ctrl) g_tracker.switch_category(g_net, 1);
@@ -358,12 +379,16 @@ void run_world_session() {
 			if (ctrl) g_tracker.switch_category(g_net, -1);
 			else g_tracker.step_item(g_net, -1);
 		}
-		if (g_profile.key_pressed_bind("trk_track")) {
-			if (shift) g_tracker.stop_tracking();
+		if (!g_net.map_builder_active && !alt && g_profile.key_pressed_bind("trk_track")) {
+			if (ctrl) use_tracker_selection(g_net);
+			else if (shift) g_tracker.stop_tracking();
 			else g_tracker.start_tracking(g_net);
 		}
-		if (g_profile.key_pressed_bind("trk_read")) g_tracker.read_tracked(g_net);
-		if (g_profile.key_pressed_bind("sonar")) trigger_sonar_sweep(g_net);
+		if (!ctrl && !alt && g_profile.key_pressed_bind("trk_read")) g_tracker.read_tracked(g_net, shift);
+		if (!ctrl && !alt && g_profile.key_pressed_bind("sonar")) {
+			if (shift) read_surroundings(g_net);
+			else trigger_sonar_sweep(g_net);
+		}
 		if (!shift && !alt && g_profile.key_pressed_bind("who")) g_net.request_who(true);
 		if (!alt && g_profile.key_pressed_bind("uptime")) g_net.request_uptime(true);
 		if (!alt && g_profile.key_pressed_bind("ping")) g_net.request_ping(true);
@@ -377,12 +402,24 @@ void run_world_session() {
 			g_net.request_who_near(true);
 		}
 		if (!alt && g_profile.key_pressed_bind("toggle_beacons")) {
+			if (shift && !g_net.map_builder_active) {
+				g_net.send_input(0, g_net.my_facing);
+				if (@g_net.offline != null) g_net.offline.elapsed.pause();
+				run_travel_settings(g_profile, g_net);
+				if (@g_net.offline != null) g_net.offline.elapsed.resume();
+				continue;
+			}
 			g_profile.beacons_enabled = !g_profile.beacons_enabled;
 			g_profile.save_settings();
 			g_audio.play_ui_cue(g_profile.beacons_enabled ? "ui/confirm.ogg" : "ui/menu_back.ogg", 0.7f);
 			say(g_profile.beacons_enabled ? "Beacon sounds enabled." : "Beacon sounds disabled.", true);
 		}
 		if (!alt && g_profile.key_pressed_bind("copy_last")) {
+			if (shift && !g_net.map_builder_active) {
+				g_net.send_input(0, g_net.my_facing);
+				run_message_review(g_net);
+				continue;
+			}
 			if (g_last_spoken.length() > 0) {
 				clipboard_set_text(g_last_spoken);
 				g_audio.play_ui_cue("ui/confirm.ogg", 0.65f);
@@ -394,8 +431,8 @@ void run_world_session() {
 		}
 
 		if (!g_net.map_builder_active && !ctrl && !alt) {
-			if (g_profile.key_pressed_bind("hand_left")) g_net.send_control("ACT|hand|1");
-			if (g_profile.key_pressed_bind("hand_right")) g_net.send_control("ACT|hand|2");
+			if (g_profile.key_pressed_bind("hand_left")) hand_key(g_net, true, shift);
+			if (g_profile.key_pressed_bind("hand_right")) hand_key(g_net, false, shift);
 			bool in_arena = is_pk_map(g_net.current_map_slug);
 			if (g_profile.key_pressed_bind("scan")) {
 				g_net.send_input(0, g_net.my_facing);
@@ -431,9 +468,14 @@ void run_world_session() {
 		}
 
 		// Menus & Single-tap Stair Climb (when not in builder cursor capture)
-		if (!g_net.map_builder_active) {
-			if (g_profile.key_pressed_bind("climb_up")) g_net.send_control("ACT|climb|up");
-			if (g_profile.key_pressed_bind("climb_down")) g_net.send_control("ACT|climb|down");
+		if (!g_net.map_builder_active && !alt && !ctrl) {
+			bool up = g_profile.key_pressed_bind("climb_up");
+			if (up || g_profile.key_pressed_bind("climb_down")) {
+				if (shift) {
+					if (!g_net.trail_server) say("Diving requires an updated server.", true);
+					else g_net.send_control(up ? "ACT|dive|surface" : "ACT|dive|start");
+				} else g_net.send_control(up ? "ACT|climb|up" : "ACT|climb|down");
+			}
 			if (g_profile.key_pressed_bind("inventory")) { g_net.send_input(0, g_net.my_facing); run_inventory_menu(g_net, shift); continue; }
 			if (g_profile.key_pressed_bind("craft")) { g_net.send_input(0, g_net.my_facing); run_crafting_menu(g_net, shift); continue; }
 			if (g_profile.key_pressed_bind("build")) { g_net.send_input(0, g_net.my_facing); run_survival_build_menu(g_net); continue; }
@@ -456,11 +498,16 @@ void run_world_session() {
 			g_net.send_control(empty_hands ? "ACT|interact" : "ACT|use_hand");
 		}
 		if (!g_net.map_builder_active && g_profile.key_pressed_bind("lock")) g_net.send_control("ACT|lock");
-		if (!ctrl && !g_net.map_builder_active && g_profile.key_pressed_bind("repair")) g_net.send_control("ACT|repair");
+		if (!ctrl && !alt && !g_net.map_builder_active && g_profile.key_pressed_bind("repair")) g_net.send_control("ACT|repair");
 
 		if (!g_net.map_builder_active && !ctrl && !alt)
 			update_heading(g_profile, shift, dt, g_net.my_facing, g_net.smooth_facing);
+		bool smooth_turn = !ctrl && !alt && shift && !g_net.map_builder_active &&
+			(g_profile.key_down_bind("turn_left") || g_profile.key_down_bind("turn_right"));
+		if (turning && !smooth_turn && !g_net.map_builder_active) speak_compass_hud(g_net);
+		turning = smooth_turn;
 		uint mask = g_net.map_builder_active ? 0 : travel_input_mask(g_profile, shift, ctrl, alt);
+		mask = limit_step(mask, held_direction, g_profile.step_only);
 
 		bool send_turn = g_net.my_facing != last_sent_facing && (!shift || input_send_timer.elapsed >= 16);
 		if (mask != last_sent_mask || send_turn || input_send_timer.elapsed >= uint64(TICK_MS)) {
@@ -470,9 +517,9 @@ void run_world_session() {
 			input_send_timer.restart();
 		}
 
-		// Immediate client-side footstep feedback only when supported on solid ground (not in mid-air)
+		// Older servers do not confirm individual footsteps.
 		bool moving = (mask & (IN_FWD | IN_BACK | IN_LEFT | IN_RIGHT)) != 0;
-		if (moving && g_net.snap_received && g_net.map_loaded) {
+		if (!g_net.trail_server && moving && g_net.snap_received && g_net.map_loaded) {
 			double sz; string ss; bool dw, ur;
 			bool supported = g_net.map.find_support_at(g_net.my_x, g_net.my_y, g_net.my_z, sz, ss, dw, ur);
 			bool on_stair = (@g_net.map.find_stair_at(g_net.my_x, g_net.my_y, g_net.my_z) != null);
@@ -554,12 +601,16 @@ void main() {
 	@g_global_ui_pump = @client_ui_pump;
 	parse_client_cli();
 	g_profile.load();
+	// Leave existing layouts, including custom WASD bindings, untouched.
+	if (!file_exists(g_profile.settings_path()) && !file_exists(g_profile.settings_path() + ".bak"))
+		g_profile.select_layout(true);
 
 	if (!g_cli_headless) {
 		show_window(GAME_NAME + " v" + GAME_VERSION);
 	}
 	g_audio.init(g_cli_headless, g_profile);
 	buffers_init();
+	apply_message_preferences(g_profile);
 
 	if (g_cli_smoke_test) {
 		int rc = run_client_smoke_test();
@@ -585,7 +636,7 @@ void main() {
 	int main_focus = 0;
 	while (true) {
 		menu mm;
-		init_std_menu(mm, GAME_NAME + ". Main Menu. %0 options.");
+		init_std_menu(mm, GAME_NAME + ". Main menu. " + g_profile.layout_name() + ". %0 options.");
 		if (g_preserve_main_speech) {
 			mm.intro_interrupt = false;
 			g_preserve_main_speech = false;
@@ -595,9 +646,11 @@ void main() {
 		mm.add_item("Offline characters and new world", "characters");
 		mm.add_item("Keyboard layout, " + g_profile.layout_name(), "layout");
 		mm.add_item("Settings and Audio Mixer", "settings");
+		mm.add_item("Practice keys", "practice");
 		mm.add_item("Interactive Audio Tutorial", "tutorial");
 		mm.add_item("Learn Game Sounds", "sounds");
 		mm.add_item("Quick start", "quick_start");
+		mm.add_item("What is new in 3.3", "new");
 		mm.add_item("Credits", "credits");
 		mm.add_item("Exit Game", "exit");
 		if (main_focus > 0) {
@@ -670,6 +723,10 @@ void main() {
 			g_audio.set_menu_music(true);
 		} else if (sel == "sounds") {
 			run_learn_sounds_menu(null);
+		} else if (sel == "practice") {
+			run_key_practice(g_profile, null);
+		} else if (sel == "new") {
+			run_doc_reader(null, "New in Wildlands 3.3", "TRAVEL.md", "Read docs/TRAVEL.md in your game folder.");
 		} else if (sel == "quick_start") {
 			run_doc_reader(null, "Quick start", "QUICKSTART.md", "Read docs/QUICKSTART.md in your game folder.");
 		} else if (sel == "credits") {

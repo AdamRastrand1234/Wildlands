@@ -39,7 +39,7 @@ void arena_spawn(ServerCtx@ ctx, PlayerSession@ ps, MapInstance@ mi, uint64 now)
 		ps.x = spawn.x; ps.y = spawn.y; ps.z = spawn.z;
 		ps.facing = spawn.facing;
 		ps.vx = 0; ps.vy = 0; ps.vz = 0;
-		ps.step_rem_x = 0; ps.step_rem_y = 0;
+		ps.stride.reset();
 		ps.on_ground = true;
 		ps.fall_start_z = ps.z;
 		ps.was_moving = false;
@@ -51,6 +51,7 @@ void arena_spawn(ServerCtx@ ctx, PlayerSession@ ps, MapInstance@ mi, uint64 now)
 	ps.fracture_until_ms = 0;
 	ps.blocking = false;
 	ps.input_mask = 0;
+	ps.pending_step = 0;
 	ps.jump_pending = false;
 	ps.arena.arrows = 12;
 	ps.arena.protected_until_ms = now + PK_PROTECTION;
@@ -139,6 +140,7 @@ void arena_finish(ServerCtx@ ctx, MapInstance@ mi, uint64 now) {
 		if (@best == null || ps.arena.score > best.arena.score) { @best = ps; tied = false; }
 		else if (ps.arena.score == best.arena.score) tied = true;
 		ps.input_mask = 0;
+		ps.pending_step = 0;
 		ps.jump_pending = false;
 		ctx.send_sfx_to(ps, "self", "combat/pk_end.ogg", ps.x, ps.y, ps.z);
 	}

@@ -1,6 +1,10 @@
 // Match catalog names in spoken questions. Longer names win so that a
 // question about a crystal spear is different from one about a spear.
 string field_topic(const string&in words) {
+	if (mentions(words, {"chowder"})) return "recipe:r_chowder";
+	if (mentions(words, {"shell lure", "lure", "lures"})) return "recipe:r_lure";
+	if (mentions(words, {"open oyster", "open an oyster", "open oysters"})) return "recipe:r_open_oyster";
+	if (mentions(words, {"oyster", "oysters", "dive", "diving", "deep water"})) return "dive";
 	bool recipe = mentions(words, {"make", "craft", "recipe", "build", "ingredients", "need for", "materials", "how do i get"});
 	if (recipe && mentions(words, {"rod", "fishing rod"})) return "rod";
 	if (recipe || mentions(words, {"cord", "cords", "mat", "netting", "shield", "broth"})) {
@@ -52,6 +56,7 @@ string bot_recipe(ServerCtx@ ctx, PlayerSession@ p, RecipeDef@ r, bool more) {
 					if (g_recipes[j].output_id == id) return bot_recipe(ctx, p, g_recipes[j], false);
 				}
 				if (id == "raw_meat" || id == "hide") return "Look for wildlife with Shift {target}. Hunt with {attack}, then use {interact} to pick up the drop.";
+				if (id == "oyster") return resource_tip(ctx, p, "dive");
 				if (id == "raw_fish") return "Try a fishing rod or a cast net. " + resource_tip(ctx, p, "water");
 				return resource_tip(ctx, p, id == "iron_ore" ? "iron" : id);
 			}
@@ -90,6 +95,10 @@ string bot_ready(ServerCtx@ ctx, PlayerSession@ p, bool held, bool more) {
 }
 
 string field_advice(ServerCtx@ ctx, PlayerSession@ p, const string&in topic, bool more) {
+	if (topic == "dive") {
+		if (more) return "Start warm with at least 40 energy. Stay still for up to 18 seconds. Shift {score} checks your air. Shift {climb_up} brings you back.";
+		return resource_tip(ctx, p, "dive");
+	}
 	if (topic.starts_with("source:")) return resource_tip(ctx, p, topic.substr(7));
 	if (topic.starts_with("recipe:")) return bot_recipe(ctx, p, find_recipe(topic.substr(7)), more);
 	if (topic == "ready") return bot_ready(ctx, p, false, more);

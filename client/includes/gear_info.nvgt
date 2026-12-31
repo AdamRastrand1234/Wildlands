@@ -44,18 +44,10 @@ string pack_label(NetClient@ nc, const string&in id) {
 // Bit 0 is heat, bit 1 is a bench. Some recipes need both.
 int missing_stations(NetClient@ nc, RecipeDef@ rec) {
 	if (!rec.requires_bench && !rec.requires_fire) return 0;
-	bool fire = !rec.requires_fire, bench = !rec.requires_bench;
-	if (!fire && nc.map_loaded) {
-		for (uint i = 0; i < nc.map.emitters.length(); i++) {
-			MapEmitter@ e = nc.map.emitters[i];
-			if (e.sound_file.find("campfire") >= 0 && get_3d_distance(nc.my_x, nc.my_y, nc.my_z, e.x, e.y, e.z) <= 4.5) { fire = true; break; }
-		}
-	}
-	for (uint i = 0; i < nc.objs.length() && (!fire || !bench); i++) {
+	bool fire = !rec.requires_fire || nc.at_lit_fire(), bench = !rec.requires_bench;
+	for (uint i = 0; i < nc.objs.length() && !bench; i++) {
 		ClientObj@ o = nc.objs[i];
-		double d = get_3d_distance(nc.my_x, nc.my_y, nc.my_z, o.x, o.y, o.z);
-		if (o.type == "campfire" && o.burning && d <= 4.5) fire = true;
-		if (o.type == "craft_bench" && d <= 4.0) bench = true;
+		if (o.type == "craft_bench" && get_3d_distance(nc.my_x, nc.my_y, nc.my_z, o.x, o.y, o.z) <= 4.0) bench = true;
 	}
 	return (fire ? 0 : 1) | (bench ? 0 : 2);
 }
@@ -107,6 +99,11 @@ string recipe_description(NetClient@ nc, RecipeDef@ r, bool detailed = false, in
 	return text + ".";
 }
 
+bool known_recipe(NetClient@ nc, RecipeDef@ r) {
+	if (!nc.trail_server && (trail_item(r.output_id) || r.id == "r_open_oyster")) return false;
+	return nc.field_actions || !field_recipe(r);
+}
+
 string gear_details(NetClient@ nc, const string&in id) {
 	ItemDef@ d = find_item(id);
 	if (@d == null) return "No item.";
@@ -118,6 +115,8 @@ string gear_details(NetClient@ nc, const string&in id) {
 		if (d.quench_thirst != 0) info += " Hydration " + d.quench_thirst + ".";
 		if (d.warmth_boost != 0) info += " Warmth " + d.warmth_boost + ".";
 	}
+	if (id == "oyster") info += nc.profile.key_hint(" Stand in deep water and press Shift {climb_down}. Turn toward each click and press {interact}. Open for a shell or cook two with herbs.");
+	if (id == "shell_lure") info += " Hold opposite a fishing rod for faster bites.";
 	if (id == "buckler") info += nc.profile.key_hint(" Hold in either hand. Guard with {block} facing your attacker.");
 	if (id == "splint") info += " Mends fractures.";
 	if (id == "wooden_bow") info += " Carry arrows.";
@@ -134,7 +133,7 @@ string gear_details(NetClient@ nc, const string&in id) {
 	int uses = 0;
 	for (uint i = 0; i < g_recipes.length(); i++) {
 		RecipeDef@ r = g_recipes[i];
-		if (!nc.field_actions && field_recipe(r)) continue;
+		if (!known_recipe(nc, r)) continue;
 		if (r.ing_ids.find(id) >= 0) uses++;
 	}
 	if (uses > 0) info += " Used in " + uses + (uses == 1 ? " recipe." : " recipes.");
@@ -146,6 +145,7 @@ string[] gear_ids(NetClient@ nc, int category, bool guide) {
 	uint n = guide ? g_items.length() : nc.inv.length();
 	for (uint i = 0; i < n; i++) {
 		string id = guide ? g_items[i].id : nc.inv[i].id;
+		if (!nc.trail_server && trail_item(id)) continue;
 		if (category != 0 && gear_category(id) != category) continue;
 		if (ids.find(id) < 0 && @find_item(id) != null) ids.insert_last(id);
 	}
@@ -156,6 +156,13 @@ TrackerTarget@ closest_source(NetClient@ nc, const string&in id) {
 	TrackerTarget@ best;
 	bool best_empty = true;
 	if (!nc.map_loaded) return null;
+	if (id == "oyster" && nc.trail_server) {
+		TrackerTarget@[] water = g_tracker.collect(nc, TRK_CAT_WATER, 100000);
+		for (uint j = 0; j < water.length(); j++) {
+			int index = int(parse_int(water[j].stable_id.substr(4)));
+			if (nc.map.waters[uint(index)].depth == "deep") return water[j];
+		}
+	}
 	for (uint i = 0; i < nc.map.resources.length(); i++) {
 		MapResourceSpawn@ source = nc.map.resources[i];
 		if (material_from_node(source.type) != id) continue;

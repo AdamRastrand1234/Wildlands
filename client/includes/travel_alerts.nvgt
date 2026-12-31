@@ -1,0 +1,50 @@
+// Derive warnings from confirmed positions and needs, never a keyboard timer.
+void travel_notice(const string&in line, const string&in cue, bool urgent) {
+	add_buffer(BUF_GAME, line);
+	if (buffer_is_muted(BUF_GAME)) return;
+	g_audio.play_ui_cue(cue, 0.55f);
+	say(line, urgent);
+}
+
+void check_needs(NetClient@ nc, const int[]&in before) {
+	int[] current = {nc.my_hp, nc.my_hunger, nc.my_thirst, nc.my_stamina, nc.my_warmth};
+	string[] labels = {"Health", "Food", "Hydration", "Energy", "Warmth"};
+	string[] advice = {"Use a dressing.", "Eat soon.", "Drink soon.", "Stop sprinting.", "Find heat."};
+	string line;
+	string cue;
+	bool urgent = false;
+	if (nc.my_stamina > 40) nc.winded = false;
+	for (uint i = 0; i < current.length(); i++) {
+		int n = current[i];
+		if (i == 3) {
+			if (n > 5 || nc.winded || before[i] <= 5) continue;
+			nc.winded = true;
+		} else if (!((before[i] > 25 && n <= 25) || (before[i] > 10 && n <= 10))) continue;
+		if (cue == "") cue = "ui/stat_" + labels[i].lower() + ".ogg";
+		if (i == 3 && line == "") cue = "ui/breath.ogg";
+		if (i != 3 && n <= 10) urgent = true;
+		if (line != "") line += " ";
+		line += labels[i] + " " + n + " percent. " + advice[i];
+	}
+	if (line != "") travel_notice(line, cue, urgent);
+}
+
+void watch_footing(NetClient@ nc, double dx, double dy) {
+	// Ignore map transfers, respawns, jumping and climbing.
+	if (abs(dx) > 1.05 || abs(dy) > 1.05 || @nc.map.find_stair_at(nc.my_x, nc.my_y, nc.my_z) != null) return;
+	double ground; string surface, wall; bool deep, roof;
+	if (!nc.map.find_support_at(nc.my_x, nc.my_y, nc.my_z, ground, surface, deep, roof) || abs(ground - nc.my_z) > 0.15) return;
+	double x = nc.my_x + dx, y = nc.my_y + dy, z = nc.my_z;
+	bool in_water = deep;
+	string danger;
+	if (!nc.map.blocked_by_wall(x, y, z, PLAYER_RADIUS, wall) && @nc.map.find_stair_at(x, y, z) == null) {
+		bool supported = nc.map.find_support_at(x, y, z, ground, surface, deep, roof);
+		if (!supported) danger = "Open drop";
+		else if (z - ground >= 2.0) danger = "Drop of " + round_coord(z - ground);
+		else if (@nc.map.find_hazard_at(x, y, ground) != null) danger = nc.map.find_hazard_at(x, y, ground).label;
+		else if (!in_water && deep) danger = "Deep water";
+	}
+	if (danger != "" && danger != nc.last_edge)
+		travel_notice(danger + " next step, " + compass_name(bearing_to(nc.my_x, nc.my_y, x, y)) + ".", "ui/limit.ogg", true);
+	nc.last_edge = danger;
+}

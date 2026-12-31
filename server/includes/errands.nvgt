@@ -20,7 +20,7 @@ int fetch_source(MapInstance@ mi, PlayerSession@ bot, const string&in id) {
 	for (uint i = 0; i < mi.nodes.length(); i++) {
 		ResourceNode@ n = mi.nodes[i];
 		if (n.charges < 2 || material_from_node(n.type) != id || abs(n.z - bot.z) > 1.0) continue;
-		if (!survivor_can_step(mi.map, round_coord(n.x), round_coord(n.y), n.z)) continue;
+		if (!can_walk_tile(mi.map, round_coord(n.x), round_coord(n.y), n.z)) continue;
 		double d = get_3d_distance(bot.x, bot.y, bot.z, n.x, n.y, n.z);
 		if (d < distance) { best = int(i); distance = d; }
 	}

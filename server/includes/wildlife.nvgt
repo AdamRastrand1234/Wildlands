@@ -59,7 +59,7 @@ double rand_range(double lo, double hi) {
 	return lo + (hi - lo) * (double(random(0, 10000)) / 10000.0);
 }
 
-void pick_point_in_spawn_zone(MapInstance@ mi, MapAnimalSpawn@ es, double&out px, double&out py, double&out pz) {
+bool pick_point_in_spawn_zone(MapInstance@ mi, MapAnimalSpawn@ es, const string&in kind, double&out px, double&out py, double&out pz) {
 	double xlo = clampd(es.min_x, 2.0, double(mi.map.width - 2));
 	double xhi = clampd(es.max_x, 2.0, double(mi.map.width - 2));
 	double ylo = clampd(es.min_y, 2.0, double(mi.map.height - 2));
@@ -67,35 +67,22 @@ void pick_point_in_spawn_zone(MapInstance@ mi, MapAnimalSpawn@ es, double&out px
 	if (xlo > xhi) { double t = xlo; xlo = xhi; xhi = t; }
 	if (ylo > yhi) { double t = ylo; ylo = yhi; yhi = t; }
 
-	double fb_x = 0.5 * (xlo + xhi);
-	double fb_y = 0.5 * (ylo + yhi);
-	double fb_z = es.min_z;
-	bool have_fb = false;
+	px = xlo; py = ylo; pz = es.min_z;
 
 	for (uint attempt = 0; attempt < 16; attempt++) {
 		double cx = rand_range(xlo, xhi);
 		double cy = rand_range(ylo, yhi);
 		double sup_z; string sup_surf; bool dw; bool ur;
 		if (!mi.map.find_support_at(cx, cy, es.max_z + 0.5, sup_z, sup_surf, dw, ur)) continue;
-		if (sup_z < es.min_z - 0.5 || sup_z > es.max_z + 0.5) continue;
+		if ((dw && kind != "duck") || sup_z < es.min_z - 0.5 || sup_z > es.max_z + 0.5) continue;
 		string mat;
 		if (mi.map.blocked_by_wall(cx, cy, sup_z, 0.35, mat)) continue;
-		if (!have_fb) {
-			fb_x = cx; fb_y = cy; fb_z = sup_z;
-			have_fb = true;
-		}
 		if (mi.map.is_safe_at(cx, cy, sup_z)) continue;
 		px = cx; py = cy; pz = sup_z;
-		return;
+		return true;
 	}
-	if (have_fb) {
-		px = fb_x; py = fb_y; pz = fb_z;
-		return;
-	}
-	px = fb_x;
-	py = fb_y;
-	double gz = mi.map.ground_z_at(px, py, es.max_z + 0.5);
-	pz = (gz < double(mi.map.min_z)) ? es.min_z : clampd(gz, es.min_z, es.max_z);
+	// A covered or flooded zone can become available again after a map edit.
+	return false;
 }
 
 void wildlife_sync_map_spawns(ServerCtx@ ctx, MapInstance@ mi) {
@@ -186,7 +173,7 @@ void wildlife_step_spawn_zones(ServerCtx@ ctx, MapInstance@ mi, uint64 now_ms) {
 					string kind = es.species[uint(random(0, int(es.species.length()) - 1))];
 					if (@find_species(kind) == null) continue;
 					double px, py, pz;
-					pick_point_in_spawn_zone(mi, es, px, py, pz);
+					if (!pick_point_in_spawn_zone(mi, es, kind, px, py, pz)) continue;
 					spawn_mob(ctx, mi, kind, px, py, pz, false, int(zi), es.leash, es.min_x, es.min_y, es.max_x, es.max_y);
 				}
 				mi.animal_spawn_waiting[zi] = false;
@@ -299,11 +286,22 @@ void wildlife_step_map(ServerCtx@ ctx, MapInstance@ mi, double dt, uint64 now_ms
 		}
 		double next_sup_z; string next_surf; bool dw; bool ur;
 		bool has_floor = mi.map.find_support_at(nx, ny, mob.z + 0.8, next_sup_z, next_surf, dw, ur);
-		if (!has_floor || abs(next_sup_z - mob.z) > 2.5) blocked = true;
+		if (!has_floor || (dw && mob.kind != "duck") || abs(next_sup_z - mob.z) > 2.5) blocked = true;
 
 		if (!blocked) {
 			mob.x = nx; mob.y = ny;
 			mob.z = next_sup_z;
+			if (mob.ai_state != AI_ROAM && now_ms >= mob.next_footfall) {
+				bool hunt = mob.ai_state == AI_STALK;
+				mob.next_footfall = now_ms + (hunt ? 410 : 570);
+				string cue = "wildlife/paws.ogg";
+				if (next_surf == "water") cue = "steps/water_1.ogg";
+				else if (mob.kind == "horse" || mob.kind == "deer") cue = "wildlife/hooves.ogg";
+				else if (mob.kind == "bear" || mob.kind == "ice_bear" || mob.kind == "boar") cue = "wildlife/heavy.ogg";
+				else if (mob.kind == "rabbit" || mob.kind == "duck") cue = "wildlife/rabbit_rustle.ogg";
+				else if (mob.kind == "bandit" || mob.is_bot) cue = "steps/" + mi.map.surface_at(nx, ny, next_sup_z) + "_1.ogg";
+				ctx.broadcast_sfx_3d(mi.slug, hunt ? "threat" : "actors", cue, nx, ny, next_sup_z, hunt ? 0.58 : 0.38, hunt ? 16.0 : 9.0);
+			}
 		} else {
 			mob.facing = wrap_deg(mob.facing + 135);
 			mob.vx = 0.0; mob.vy = 0.0;

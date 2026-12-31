@@ -5,6 +5,7 @@
 #include "includes/runtime.nvgt"
 
 ServerCtx g_srv;
+bool local_only = false;
 
 void parse_cli_args(ServerCtx@ ctx) {
 	// Keep quoted profile and data paths as one argument.
@@ -13,6 +14,7 @@ void parse_cli_args(ServerCtx@ ctx) {
 		string arg = tok[i].trim_whitespace();
 		if (arg.length() == 0) continue;
 		if (arg == "--") continue;
+		if (arg == "--local-only") { local_only = true; continue; }
 		if (arg == "--headless") { ctx.headless = true; continue; }
 		if (arg == "--test-mode") { ctx.test_mode = true; ctx.allow_guests = true; continue; }
 		if (arg == "--allow-guests") { ctx.allow_guests = true; continue; }
@@ -53,6 +55,7 @@ string build_restart_cmdline(ServerCtx@ ctx) {
 	string args = "--port " + ctx.port + " --bind-delay-ms 1000 --bots " + ctx.target_bots;
 	args += " --data-dir \"" + ctx.data_dir + "\" --maps-dir \"" + ctx.maps_dir + "\" --map \"" + ctx.active_map_path + "\"";
 	if (ctx.headless) args += " --headless";
+	if (local_only) args += " --local-only";
 	if (ctx.test_mode) args += " --test-mode";
 	else if (ctx.allow_guests) args += " --allow-guests";
 	return args;
@@ -94,10 +97,13 @@ void main() {
 
 	@g_srv.net = network();
 	g_srv.net.receive_timeout_event = true;
-	if (!g_srv.net.setup_server(g_srv.port, MAX_CHANNELS, MAX_PEERS)) {
+	bool listening = local_only ? g_srv.net.setup_local_server(g_srv.port, MAX_CHANNELS, MAX_PEERS) :
+		g_srv.net.setup_server(g_srv.port, MAX_CHANNELS, MAX_PEERS);
+	if (!listening) {
 		g_srv.logger.fatal("Fatal Network Error", "Failed to bind ENet UDP port " + g_srv.port + ". Is another server already running?");
 		exit(1);
 	}
+	if (local_only) g_srv.logger.log("INFO", "Local connections only.");
 	if (g_srv.test_mode) g_srv.logger.log("WARN", "TEST MODE ACTIVE: rate limits relaxed and guests allowed.");
 	if (g_srv.allow_guests && !g_srv.test_mode) g_srv.logger.log("WARN", "Guest connections enabled via --allow-guests.");
 	g_srv.logger.log("READY", "Server listening on port " + g_srv.port + " (proto=" + PROTO_VERSION + ", maps=" + g_srv.maps.length() + ", accounts=" + g_srv.accounts.accounts.length() + ").");
@@ -129,6 +135,12 @@ void main() {
 					if (ps.authed && !ps.is_guest && ev.type == event_disconnect_timeout) {
 						ps.peer_id = 0;
 						ps.input_mask = 0;
+						ps.pending_step = 0;
+						ps.jump_pending = false;
+						ps.was_moving = false;
+						ps.stride.reset();
+						ps.blocking = false;
+						@ps.dive = null;
 						ps.disconnected_at_ms = tick_start;
 						ps.grace_until_ms = tick_start + GRACE_DISCONNECT_MS;
 					} else {

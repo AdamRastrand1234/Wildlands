@@ -36,6 +36,17 @@ void use_inventory_item(NetClient@ nc, const string&in id) {
 		nc.send_control("ACT|use_hand");
 }
 
+void hand_key(NetClient@ nc, bool left, bool use) {
+	if (!use || is_pk_map(nc.current_map_slug)) {
+		nc.send_control(left ? "ACT|hand|1" : "ACT|hand|2");
+		return;
+	}
+	string id = left ? nc.left_hand_id : nc.right_hand_id;
+	if (id == "") { say(left ? "Left hand empty." : "Right hand empty.", true); return; }
+	if (!nc.trail_server) { say("Direct hand use needs a newer server.", true); return; }
+	send_gear(nc, left ? "use_left" : "use_right", id);
+}
+
 void run_hands_menu(NetClient@ nc) {
 	menu m;
 	init_std_menu(m, hands_summary(nc));
@@ -96,7 +107,7 @@ string gear_choices(NetClient@ nc, const string&in id, bool guide) {
 	if (@source != null) m.add_item("Track " + describe_target(source.label, nc.my_facing, nc.my_x, nc.my_y, nc.my_z, source.x, source.y, source.z), "track");
 	for (uint i = 0; i < g_recipes.length(); i++) {
 		RecipeDef@ r = g_recipes[i];
-		if (!nc.field_actions && field_recipe(r)) continue;
+		if (!known_recipe(nc, r)) continue;
 		if (r.output_id != id && r.ing_ids.find(id) < 0) continue;
 		m.add_item((r.output_id == id ? "Make this. " : "Ingredient for. ") + recipe_description(nc, r, true), "recipe:" + r.id);
 	}
@@ -120,15 +131,20 @@ void run_inventory_menu(NetClient@ nc, bool guide = false) {
 	g_audio.play_ui_cue("ui/inv_open.ogg", 0.85f);
 	string slug = nc.current_map_slug, selected;
 	int cat = 0, position = 0;
+	if (nc.profile.remember_pack) {
+		cat = guide ? nc.guide_category : nc.pack_category;
+		selected = guide ? nc.guide_focus : nc.pack_focus;
+	}
 	bool first = true, announce = true;
 	while (nc.state == CONN_READY && slug == nc.current_map_slug) {
 		string[] ids = gear_ids(nc, cat, guide);
 		string intro = (guide ? "Item guide. " : "Pack. ") + gear_categories[uint(cat)] + ", %0.";
-		if (first) intro += " Tab for categories. Space for details." + (guide ? " Enter for sources and recipes." :
+		if (first && !nc.profile.brief_lists) intro += " Tab for categories. Space for details." + (guide ? " Enter for sources and recipes." :
 			" Left or Right to hold. Enter to use. Shift Enter for actions." + (nc.field_actions ? " Four through zero to assign a shortcut." : ""));
 		menu m;
 		init_std_menu(m, intro);
 		m.open_sound = "";
+		if (@m.pack_file != null && m.pack_file.file_exists("invmove.ogg")) m.click_sound = "invmove.ogg";
 		m.close_sound = g_audio_silent ? "" : @m.pack_file != null ? g_library.choose("ui/inv_close.ogg") : "inv_close.ogg";
 		for (uint i = 0; i < ids.length(); i++) m.add_item(pack_label(nc, ids[i]), ids[i]);
 		if (ids.length() == 0) m.add_item("Empty. Tab for another category.", "__empty");
@@ -145,7 +161,18 @@ void run_inventory_menu(NetClient@ nc, bool guide = false) {
 			position = m.focused_item;
 			selected = position >= 0 && position < int(ids.length()) ? ids[uint(position)] : "";
 			if (seq != nc.inv_seq) { action = "refresh"; break; }
+			if (nc.profile.remember_pack) {
+				if (guide) { nc.guide_category = cat; nc.guide_focus = selected; }
+				else { nc.pack_category = cat; nc.pack_focus = selected; }
+			}
+			if (key_pressed(KEY_F2)) { describe_gear(hands_summary(nc)); continue; }
+			if (key_pressed(KEY_F3)) {
+				describe_gear("Pack, " + nc.inv.length() + " of " + MAX_INV_SLOTS + " slots. " +
+					(MAX_INV_SLOTS - int(nc.inv.length())) + " free.");
+				continue;
+			}
 			if (key_pressed(KEY_TAB)) {
+				g_audio.play_ui_cue("ui/cat_switch.ogg", 0.6f);
 				cat = next_gear_category(cat, shift);
 				selected = ""; position = 0; announce = true; action = "refresh"; break;
 			}
@@ -153,8 +180,8 @@ void run_inventory_menu(NetClient@ nc, bool guide = false) {
 				if (key_pressed(KEY_SPACE) || key_pressed(KEY_F1)) { describe_gear(gear_details(nc, selected)); continue; }
 				if (shift && (key_pressed(KEY_RETURN) || key_pressed(KEY_NUMPAD_ENTER))) { action = "choices"; break; }
 				if (!guide) {
-					if (key_pressed(KEY_LEFT)) { action = "left"; break; }
-					if (key_pressed(KEY_RIGHT)) { action = "right"; break; }
+					if (key_pressed(KEY_LEFT) || key_pressed(KEY_1)) { action = "left"; break; }
+					if (key_pressed(KEY_RIGHT) || key_pressed(KEY_2)) { action = "right"; break; }
 					if (nc.expeditions && key_pressed(KEY_DELETE)) { action = "drop"; break; }
 					if (nc.field_actions) {
 						for (int i = 0; i < 7; i++) {
@@ -213,13 +240,27 @@ string[] recipe_choices(NetClient@ nc, int category, bool ready, bool hands) {
 	string[] ids;
 	for (uint i = 0; i < g_recipes.length(); i++) {
 		RecipeDef@ r = g_recipes[i];
-		if (!nc.field_actions && field_recipe(r)) continue;
+		if (!known_recipe(nc, r)) continue;
 		if (hands && !fits_hands(r, nc.left_hand_id, nc.right_hand_id)) continue;
 		if (category != 0 && gear_category(r.output_id) != category) continue;
 		if (ready && largest_batch(nc, r) <= 0) continue;
 		ids.insert_last(r.id);
 	}
 	return ids;
+}
+
+void quick_combine(NetClient@ nc) {
+	if (!nc.field_actions || is_pk_map(nc.current_map_slug)) { say("Not available here.", true); return; }
+	if (nc.left_hand_id == "" || nc.right_hand_id == "") {
+		say(nc.profile.key_hint("Put an ingredient in each hand. {combine} lists recipes for one hand."), true);
+		return;
+	}
+	string[] ids = recipe_choices(nc, 0, true, true);
+	if (ids.length() == 1 && batch_fits(nc, find_recipe(ids[0]), 1)) {
+		nc.send_control(pkt_4("ACT", "combine", ids[0], "1"));
+		return;
+	}
+	run_crafting_menu(nc, ids.length() > 0, true);
 }
 
 void run_crafting_menu(NetClient@ nc, bool ready = false, bool hands = false, string selected = "") {
@@ -236,7 +277,7 @@ void run_crafting_menu(NetClient@ nc, bool ready = false, bool hands = false, st
 		string[] ids = recipe_choices(nc, cat, ready, hands);
 		string intro = hands ? "Combine. " + hands_summary(nc) : (ready ? "Ready recipes. " : "Recipes. ");
 		intro += gear_categories[uint(cat)] + ".";
-		if (first) intro += " Tab for categories. Space for ingredients. Enter for one." + (nc.field_actions ? " Shift Enter for quantities." : "");
+		if (first && !nc.profile.brief_lists) intro += " Tab for categories. Space for ingredients. Enter for one." + (nc.field_actions ? " Shift Enter for quantities." : "");
 		menu m;
 		init_std_menu(m, intro);
 		for (uint i = 0; i < ids.length(); i++) m.add_item(recipe_description(nc, find_recipe(ids[i])), ids[i]);

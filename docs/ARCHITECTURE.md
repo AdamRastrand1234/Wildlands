@@ -1,13 +1,19 @@
-# Wildlands 3.2 architecture
+# Wildlands 3.3 architecture
 
 ## 1. Offline and online play
 Both modes use the world loader, packet handlers, simulation and snapshots in `server/includes/runtime.nvgt`.
 - **Play Offline** creates a single-player `ServerCtx` in the game process. `OfflineGame` sends actions directly to the shared handlers and queues replies for the client pump. No ENet socket is opened. A profile lock protects the save while the world is open. The maps come from `server/maps` and the local player, structures and log live under `<profile>/offline`.
 - **Connect** uses the existing ENet protocol and online account wallet.
 - The dedicated server in `server/server.nvgt` loads `server/maps`, `ACCOUNTS_V3`, world objects, reports, announcements and the host’s developer list.
-- The client in `client/client.nvgt` combines spatial audio, a six-category tracker, map trails, seven message channels, the map builder and the staff panel.
+- The client in `client/client.nvgt` combines spatial audio, a nine-category tracker, map trails, seven message channels, the map builder and the staff panel.
 
 The same client runs from `Wildlands.exe` in the project root and from `client/client.exe`. See [Playing Wildlands by ear](ACCESSIBILITY.md) for the design references.
+
+The optional server argument `--local-only` binds to the local computer and is preserved on restart. The two play modes share input handling, survival needs and the timed search in `server/includes/diving.nvgt`. Starting a dive records a position in the current map. Each successful collection updates the real inventory. The temporary dive state does not belong in a saved character.
+
+A profile holds the travel preferences. `places.txt` stores escaped personal marker rows grouped by server, character and map. The server receives no marker names. The client tracks a selected marker as a fixed position. Moving to a different map clears the current selection.
+
+The tutorial and simulation share `tile_direction` and `TileProgress` in `common/map.nvgt`. A held key and successive taps on a fixed bearing accumulate the same fractional displacement. `common/walking.nvgt` searches a bounded area around the listener or an offline guide. The player can face the first stretch with Shift+Q and ask again after walking.
 
 ## 2. Authority & World Simulation
 - **Multi-Map Simulation (`30 Hz` Tick, `15 Hz` Snapshots)**:
@@ -24,7 +30,7 @@ The same client runs from `Wildlands.exe` in the project root and from `client/c
 - `CH_CONTROL (2)` Reliable: Auth, chunked multi-map transfers, inventory/building/chests, `BUILDMAP`/`BM_*`, `STAFF`/`ST_*`, `REPORT`
 - `CH_CHAT (3)` carries global, OOC, local, team, private, emote and staff messages reliably.
 - `CH_SNAPSHOT (4)` Unreliable: Earshot-scoped entities + `fractured` vitals
-- `CH_INPUT (5)` Unreliable: Client input mask (`IN_FWD..IN_CLIMB_DOWN`) + facing
+- `CH_INPUT (5)` sends changes to the input mask reliably and flushes them immediately. Heading updates and repeated masks are best effort. A stale network input expires after 400 ms.
 
 ## 4. Lifecycle, Restart & Persistence Guarantees
 - Atomic file writes (`.tmp` -> `.bak` -> target) for accounts, world objects, player reports, and `.map` saves.

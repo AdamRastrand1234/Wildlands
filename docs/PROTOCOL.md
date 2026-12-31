@@ -1,6 +1,16 @@
-# Wildlands 3.2 protocol
+# Wildlands 3.3 protocol
 
 The game uses version 3 of the wire protocol. See the [map contract](../specs/003-stw-maps-system/contracts/protocol.md) and [builder and staff contract](../specs/002-staff-multimap-builder-tracking-verticality/contracts/protocol.md).
+
+## Optional travel updates
+
+A 3.3 client sends `HELLO|3|client_version|0|trail`. The zero preserves the legacy source flag. A 3.3 server advertises `WELCOME|3|name|motd|allow_guests|expeditions|field|trail`. Negotiation finishes before the first snapshot. Earlier clients keep the original snapshot shape and their local walking timer. The wire version remains 3.
+
+- After negotiation, `SNAP` appends four fields after the entity list. They are the second of the 1,200-second day, whole seconds of diving air, shell bearing or -1, and escaped map slug. The client ignores a snapshot for a different map.
+- `STEP|map_slug|surface` is a private, reliable audio event. A successful climb appends `|stairs`. An accepted step increments the client counter and plays the local footstep for that surface. Other listeners still receive ordinary positional audio.
+- `ACT|gear|use_left|item` and `ACT|gear|use_right|item` require the specified hand to still hold the named item. The server selects that hand before use.
+- `ACT|dive|start` starts a stationary dive in deep water. During a dive `ACT|interact` or `ACT|use_hand` tries to collect the current shell and `ACT|dive|surface` ends the search. Position, aim, time, inventory and interruption checks run in the world simulation.
+- Changes to the `INPUT` mask are sent reliably. A press and release between ticks can yield a single step or jump. Online movement stops when no input arrives for more than 400 ms. There is no separate movement protocol for the tutorial or offline game.
 
 ## Optional field actions
 
@@ -29,7 +39,7 @@ A 3.1 server appends an `expeditions` capability to `WELCOME|3|name|motd|allow_g
 ## Wire Rules
 1. **Delimiter & Escaping**: Pipe-delimited UTF-8 (`|`). Free-text fields (chat, names, reasons, map labels, raw map lines, announcements) pass through `wire_escape()` (`\` -> `\\`, `|` -> `\p`, `\n` -> `\n`, `\r` dropped) and single-pass `wire_unescape()`.
 2. **Empty-Safe Parsing**: Always split via `split_keep_empty()` and read via `field(parts, idx, fallback)`.
-3. **Versioned Handshake (`PROTO_VERSION = 3`)**: Client sends `HELLO|3|<client_ver>`. Server rejects mismatched versions with `REFUSE|ver_mismatch|...`.
+3. **Versioned handshake** starts with `HELLO|3|<client_ver>`. The optional source and travel fields follow the version. The server rejects a different protocol version with `REFUSE|ver_mismatch|...`.
 4. **Fixed Precision & Hard Clamps**: Floats format to 2 decimals (`fmt2`). All coordinates (`[0..width/height]`, Z `[MAP_MIN_Z=-50 .. MAP_MAX_Z=100]`), bitmasks (`0..1023`), and IDs are server-validated and clamped.
 5. **Packet Budget**: Every packet stays `<= 1350` bytes (`MAX_UDP_PAYLOAD`); large maps, Line Manager lists, Account Directory pages, logs, and reports chunk automatically on `CH_CONTROL`.
 
@@ -37,7 +47,7 @@ A 3.1 server appends an `expeditions` capability to `WELCOME|3|name|motd|allow_g
 - **`INPUT|mask|facing`**: `mask` includes `IN_CLIMB_UP (1<<7)` and `IN_CLIMB_DOWN (1<<8)`; `ACT|climb|up|down` triggers single-step stair climbing on the staircase's builder-selected surface.
 - **`MAP_HDR|slug|name|w|h|min_z|max_z|default_surface|chunks`** & **`MAP_CHK|idx|esc_chunk`** & **`MAP_TRANSFER|slug|name|x|y|z|facing`**: Full multi-map synchronization (supporting `.map` v3 `M` rules, `Z` reverb presets, `"none"` silent ambience, and `E` Animal Spawn Zones).
 - **`MAPS|list`** -> **`MAPS_LIST|rows`** & **`MAPS|tp|slug`** (`RANK_BUILDER+`): Unified `/maps` and Staff `View All Maps` browser & teleportation.
-- **`SNAP|tick|x|y|z|fac|hp|hung|thir|stam|warm|night|rain|zone|fractured|ents`**: Earshot-scoped (`<= 35` steps) same-map snapshot including per-map overridden `night`, `rain`, and `fractured (0/1)`.
+- **`SNAP|tick|x|y|z|fac|hp|hung|thir|stam|warm|night|rain|zone|fractured|ents`** reports entities within hearing range on the same map, weather and the fracture flag. Clients that sent the travel capability also receive the suffix described above.
 - **`BUILDMAP|...` -> `BM_SPECIES` / `BM_MAPS` / `BM_LM_HDR` / `BM_LM_CHK` / `BM_RES`**: Dynamic creature catalog (`BM_SPECIES`), STW Builder Hub map management (`create_map` with silent default + templates, edit-only `select_map`, `clone_map`, `edit_header`, `delete_map`, `add_box` including `animal_spawn` `E` & `zone` reverb, `noclip`), full Line Manager CRUD (`lm_tp` restricted to current map), `undo`, `validate`, `save`, `reload`.
 - **`STAFF|...` -> `ST_OVERVIEW` / `ST_ACC_HDR` / `ST_ACC_CHK` / `ST_DETAIL` / `ST_LOGS` / `ST_REPORTS`**: Categorized Staff Panel, `Online` vs `Last seen` timestamps, Target Action pickers, Developer Lifecycle (`shutdown`, `restart`, `cancel`, `maintenance`, `guests`, `motd`, `changelog_add`), World Controls (practice bots), Coordinate Teleport, Audit Logs, and `/report` + `/sc`.
 - **`INV|<active_hand>|<left_hand_id>|<right_hand_id>|<equipped_armor_id>|<items>`**: Server-authoritative backpack & dual-hand state (`ACCOUNTS_V3` persisted across offline/online sessions; `active_hand` is `0=none, 1=left, 2=right`).

@@ -1,6 +1,7 @@
 // Offline survivors are normal simulated player sessions. They have hands,
 // inventory, footsteps, collision, vision, vitals and the same attack budgets.
 // They never receive credentials or own network sockets.
+#include "../../common/walking.nvgt"
 #include "chat_social.nvgt"
 #include "errands.nvgt"
 #include "wayfinding.nvgt"
@@ -67,56 +68,13 @@ void populate_survivors(ServerCtx@ ctx) {
 	ctx.next_conversation = 9000;
 }
 
-bool survivor_can_step(WorldMap@ map, int x, int y, double z) {
-	string mat;
-	if (map.blocked_by_wall(x, y, z, PLAYER_RADIUS, mat) || @map.find_hazard_at(x, y, z) != null) return false;
-	double support; string surface; bool deep, roof;
-	return map.find_support_at(x, y, z + 0.6, support, surface, deep, roof) && !deep && abs(support - z) < 1.5;
-}
-
-// Breadth-first detour on a bounded patch. The route is reversed to pop
-// the next step cheaply. Never cut the corner of a wall or walk into a pit.
 void survivor_path(PlayerSession@ ps, WorldMap@ map, int gx, int gy, uint64 now) {
 	SurvivorMind@ b = ps.survivor;
-	b.route.resize(0);
 	b.next_path = now + 800;
 	b.path_x = gx; b.path_y = gy;
 	int sx = round_coord(ps.x), sy = round_coord(ps.y);
-	int width = map.width + 1;
-	b.route_width = width;
-	// Allocate for the local search, even on a large builder map.
-	const int span = 49;
-	int ox = sx - 24, oy = sy - 24;
-	int start = 24 * span + 24;
-	int[] parent(span * span, -1);
-	int[] queue;
-	queue.insert_last(start);
-	parent[uint(start)] = start;
-	int best = start;
-	double best_dist = get_2d_distance(sx, sy, gx, gy);
-	int[] dx = {0, 1, 0, -1, 1, -1, -1, 1};
-	int[] dy = {1, 0, -1, 0, 1, 1, -1, -1};
-	for (uint head = 0; head < queue.length() && head < 640 && best_dist > 0; head++) {
-		int cur = queue[head];
-		int x = ox + cur % span, y = oy + cur / span;
-		for (uint i = 0; i < 8; i++) {
-			int nx = x + dx[i], ny = y + dy[i];
-			if (nx <= 0 || nx >= map.width || ny <= 0 || ny >= map.height) continue;
-			if (nx < ox || ny < oy || nx >= ox + span || ny >= oy + span) continue;
-			int key = (ny - oy) * span + nx - ox;
-			if (parent[uint(key)] != -1) continue;
-			if (!survivor_can_step(map, nx, ny, ps.z)) { parent[uint(key)] = -2; continue; }
-			if (i >= 4 && (!survivor_can_step(map, nx, y, ps.z) || !survivor_can_step(map, x, ny, ps.z))) continue;
-			parent[uint(key)] = cur;
-			queue.insert_last(key);
-			double distance = get_2d_distance(nx, ny, gx, gy);
-			if (distance < best_dist) { best = key; best_dist = distance; }
-		}
-	}
-	while (best != start) {
-		b.route.insert_last((oy + best / span) * width + ox + best % span);
-		best = parent[uint(best)];
-	}
+	b.route_width = map.width + 1;
+	local_walking_path(map, sx, sy, ps.z, gx, gy, b.route);
 }
 
 void survivor_walk(PlayerSession@ ps, MapInstance@ mi, double tx, double ty, uint64 now, bool run = false) {
@@ -126,7 +84,7 @@ void survivor_walk(PlayerSession@ ps, MapInstance@ mi, double tx, double ty, uin
 	if (gx == x && gy == y) { ps.input_mask = 0; return; }
 	int angle = round_deg(bearing_to(x, y, gx, gy));
 	int nx = x + round_coord(bearing_x(angle)), ny = y + round_coord(bearing_y(angle));
-	bool obstacle = mi.map.segment_occluded(x, y, ps.z + 1, gx, gy, ps.z + 1) || !survivor_can_step(mi.map, nx, ny, ps.z);
+	bool obstacle = mi.map.segment_occluded(x, y, ps.z + 1, gx, gy, ps.z + 1) || !can_walk_tile(mi.map, nx, ny, ps.z);
 	if (obstacle && now >= b.next_path && (b.route.length() == 0 || abs(gx - b.path_x) + abs(gy - b.path_y) > 4))
 		survivor_path(ps, mi.map, gx, gy, now);
 	if (!obstacle) b.route.resize(0);
@@ -135,7 +93,7 @@ void survivor_walk(PlayerSession@ ps, MapInstance@ mi, double tx, double ty, uin
 		nx = last % b.route_width;
 		ny = last / b.route_width;
 		if (nx == x && ny == y) { b.route.remove_last(); continue; }
-		if (abs(nx - x) > 1 || abs(ny - y) > 1 || !survivor_can_step(mi.map, nx, ny, ps.z)) {
+		if (abs(nx - x) > 1 || abs(ny - y) > 1 || !can_walk_tile(mi.map, nx, ny, ps.z)) {
 			b.route.resize(0);
 			ps.input_mask = 0;
 			return;

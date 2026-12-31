@@ -225,14 +225,14 @@ void speak_focused_buffer() {
 void buffer_left() {
 	buffers_init();
 	buffer_at = buffer_at == 0 ? BUF_COUNT - 1 : buffer_at - 1;
-	play_ui("menu_move.ogg", 0.5);
+	play_ui("ui/buffer.ogg", 0.5);
 	speak_focused_buffer();
 }
 
 void buffer_right() {
 	buffers_init();
 	buffer_at = (buffer_at + 1) % BUF_COUNT;
-	play_ui("menu_move.ogg", 0.5);
+	play_ui("ui/buffer.ogg", 0.5);
 	speak_focused_buffer();
 }
 
@@ -245,6 +245,7 @@ void buffer_previous_line() {
 		speak_focused_line(true);
 		return;
 	}
+	play_ui("ui/line.ogg", 0.4);
 	set_focused_pos(p - 1);
 	speak_focused_line();
 }
@@ -259,6 +260,7 @@ void buffer_next_line() {
 		speak_focused_line(true);
 		return;
 	}
+	play_ui("ui/line.ogg", 0.4);
 	set_focused_pos(p + 1);
 	speak_focused_line();
 }

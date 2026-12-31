@@ -121,7 +121,7 @@ void survivor_milestone(ServerCtx@ ctx, PlayerSession@ human, int flag) {
 
 void conversation_tick(ServerCtx@ ctx, PlayerSession@ human, uint64 now) {
 	if (@human == null || !human.authed) return;
-	bool focus = @ctx.walk != null || (human.last_hurt > 0 && now < human.last_hurt + 6000) || human.fish_bite > 0 ||
+	bool focus = @human.dive != null || @ctx.walk != null || (human.last_hurt > 0 && now < human.last_hurt + 6000) || human.fish_bite > 0 ||
 		(human.duel_opponent != "" && now < human.duel_until_ms) ||
 		(@human.arena != null && ctx.player_map(human).round_end > now);
 	if (ctx.talk_level < 2 || focus) clear_background_talk(ctx);

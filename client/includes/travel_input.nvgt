@@ -19,8 +19,8 @@ bool update_heading(ClientProfile@ p, bool shift, double dt, int&inout bearing, 
 	if (turn != 0) {
 		bearing = turn == 2 ? (bearing + 180) % 360 : snap_deg(bearing, p.turn_snap_deg, turn);
 		precise = double(bearing);
-		g_audio.play_ui_cue("menu_move.ogg", 0.45f);
-		say(compass_name(precise), true);
+		g_audio.play_ui_cue("ui/turn.ogg", 0.45f);
+		say(compass_name(precise) + (p.turn_degrees ? ", " + bearing + " degrees." : ""), true);
 		return true;
 	}
 	if (shift) {
@@ -28,6 +28,13 @@ bool update_heading(ClientProfile@ p, bool shift, double dt, int&inout bearing, 
 		bearing = round_deg(precise);
 	}
 	return false;
+}
+
+uint limit_step(uint mask, uint&inout held, bool single) {
+	uint direction = mask & IN_TRAVEL;
+	if (single && (direction & ~held) == 0) mask &= ~(IN_TRAVEL | IN_SPRINT);
+	held = direction;
+	return mask;
 }
 
 uint travel_input_mask(ClientProfile@ p, bool shift, bool ctrl, bool alt) {
@@ -45,7 +52,7 @@ uint travel_input_mask(ClientProfile@ p, bool shift, bool ctrl, bool alt) {
 	if (shift && (mask & (IN_FWD | IN_BACK | IN_LEFT | IN_RIGHT)) != 0) mask |= IN_SPRINT;
 	if (jump) mask |= IN_JUMP;
 	if (p.key_down_bind("block")) mask |= IN_BLOCK;
-	if (p.key_down_bind("climb_up")) mask |= IN_CLIMB_UP;
-	if (p.key_down_bind("climb_down")) mask |= IN_CLIMB_DOWN;
+	if (!shift && !p.step_only && p.key_down_bind("climb_up")) mask |= IN_CLIMB_UP;
+	if (!shift && !p.step_only && p.key_down_bind("climb_down")) mask |= IN_CLIMB_DOWN;
 	return mask;
 }

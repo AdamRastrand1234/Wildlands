@@ -1,8 +1,9 @@
-// Six short-range tracker categories and a separate long-range landmark guide.
+// Short-range tracker categories and a separate long-range landmark guide.
 // Choosing a landmark never extends the range for moving entities.
 
 #include "net_client.nvgt"
 #include "trails.nvgt"
+#include "../../common/walking.nvgt"
 
 const int TRK_CAT_ALL = 0;
 const int TRK_CAT_OBJECTS = 1;
@@ -10,7 +11,10 @@ const int TRK_CAT_ITEMS = 2;
 const int TRK_CAT_ANIMALS = 3;
 const int TRK_CAT_STRUCTURES = 4;
 const int TRK_CAT_PLAYERS = 5;
-const int TRK_CAT_COUNT = 6;
+const int TRK_CAT_SOURCES = 6;
+const int TRK_CAT_WATER = 7;
+const int TRK_CAT_PASSAGES = 8;
+const int TRK_CAT_COUNT = 9;
 
 string tracker_cat_name(int cat) {
 	switch (cat) {
@@ -20,6 +24,9 @@ string tracker_cat_name(int cat) {
 		case TRK_CAT_ANIMALS: return "Animals";
 		case TRK_CAT_STRUCTURES: return "Structures";
 		case TRK_CAT_PLAYERS: return "Players";
+		case TRK_CAT_SOURCES: return "Available resources";
+		case TRK_CAT_WATER: return "Water";
+		case TRK_CAT_PASSAGES: return "Stairs and gates";
 	}
 	return "All";
 }
@@ -32,6 +39,59 @@ class TrackerTarget {
 	double dist = 0.0;
 }
 
+string focus_cue(TrackerTarget@ rt, bool single = false) {
+	if (single) return "ui/track_ping.ogg";
+	if (rt.category == TRK_CAT_PLAYERS) return "ui/focus_player.ogg";
+	if (rt.category == TRK_CAT_ANIMALS) return "ui/focus_animal.ogg";
+	if (rt.category == TRK_CAT_ITEMS) return "ui/focus_item.ogg";
+	if (rt.category == TRK_CAT_STRUCTURES) return "ui/focus_structure.ogg";
+	if (rt.stable_id.starts_with("res:")) return "ui/focus_resource.ogg";
+	if (rt.stable_id.starts_with("wat:")) return "ui/focus_water.ogg";
+	return "ui/track_ping.ogg";
+}
+
+// Grid movement advances one cell on the dominant axis even on diagonals.
+// Keep the Euclidean distances for sound attenuation and hearing range.
+int walking_steps(NetClient@ nc, TrackerTarget@ rt) {
+	int dx = abs(round_coord(rt.x) - round_coord(nc.my_x));
+	int dy = abs(round_coord(rt.y) - round_coord(nc.my_y));
+	return dx > dy ? dx : dy;
+}
+
+string target_line(NetClient@ nc, TrackerTarget@ rt, bool detail = false) {
+	double dist = walking_steps(nc, rt);
+	string line = rt.label;
+	if (dist >= 0.5) {
+		double bearing = bearing_to(nc.my_x, nc.my_y, rt.x, rt.y);
+		int mode = @nc.profile == null ? 0 : nc.profile.tracker_voice;
+		if (mode == 1) {
+			int hour = wrap_deg(round_deg(bearing) - nc.my_facing + 15) / 30;
+			line += ", " + (hour == 0 ? 12 : hour) + " o'clock";
+		} else if (mode == 2) line += ", " + compass_name(bearing) + " " + round_deg(bearing) + " degrees";
+		else line += ", " + relative_direction(nc.my_facing, bearing);
+		line += ", " + distance_words(dist);
+		if (detail) {
+			int turn = angle_diff_deg(nc.my_facing, round_deg(bearing));
+			if (turn != 0) line += ". Turn " + abs(turn) + " degrees " + (turn > 0 ? "right" : "left");
+		}
+	} else if (abs(rt.z - nc.my_z) < 0.5) line += ", here";
+	int dz = round_coord(rt.z - nc.my_z);
+	if (dz != 0) line += ", " + abs(dz) + (dz > 0 ? " above" : " below");
+	if (detail) {
+		line += ". X " + round_coord(rt.x) + ", Y " + round_coord(rt.y) + ", Z " + round_coord(rt.z);
+		if (nc.map_loaded) {
+			line += ", " + nc.map.surface_at(rt.x, rt.y, rt.z);
+			if (nc.map.segment_occluded(nc.my_x, nc.my_y, nc.my_z + 1, rt.x, rt.y, rt.z + 1)) line += ". Behind a barrier";
+		}
+	}
+	return line + ".";
+}
+
+void listen_to_target(NetClient@ nc, TrackerTarget@ rt) {
+	if (@rt == null) return;
+	g_audio.play_world_sfx("self", focus_cue(rt, nc.profile.tracker_tone == 1), rt.x, rt.y, rt.z, 0.76f, true);
+}
+
 class StwTracker {
 	int cur_category = TRK_CAT_ALL;
 	string focused_id = "";
@@ -42,6 +102,7 @@ class StwTracker {
 	bool arrived_announced = false;
 	bool keep_facing = false, facing_obstructed = false;
 	TrackerTarget@ landmark;
+	TrackerTarget@ turn_point;
 	TrailStop@[] trail;
 	uint leg = 0;
 	bool returning = false;
@@ -51,6 +112,7 @@ class StwTracker {
 
 	void reset() {
 		@landmark = null;
+		@turn_point = null;
 		trail.resize(0);
 		leg = 0;
 		focused_id = "";
@@ -112,9 +174,12 @@ class StwTracker {
 		}
 
 		// 3. Static world Objects (Resources, Stairs, Portals, Water, Emitters)
-		if (nc.map_loaded && (cat == TRK_CAT_ALL || cat == TRK_CAT_OBJECTS)) {
+		bool all_static = cat == TRK_CAT_ALL || cat == TRK_CAT_OBJECTS;
+		if (nc.map_loaded && (all_static || cat >= TRK_CAT_SOURCES)) {
 			for (uint i = 0; i < nc.map.resources.length(); i++) {
+				if (!all_static && cat != TRK_CAT_SOURCES) break;
 				MapResourceSpawn@ mr = nc.map.resources[i];
+				if (cat == TRK_CAT_SOURCES && (nc.depleted(i) || mr.type == "signal")) continue;
 				double d = get_3d_distance(nc.my_x, nc.my_y, nc.my_z, mr.x, mr.y, mr.z);
 				if (d > max_range) continue;
 				TrackerTarget rt;
@@ -126,6 +191,7 @@ class StwTracker {
 				out_list.insert_last(rt);
 			}
 			for (uint i = 0; i < nc.map.platforms.length(); i++) {
+				if (!all_static && cat != TRK_CAT_PASSAGES) break;
 				MapPlatform@ pl = nc.map.platforms[i];
 				if (pl.kind != "stairs" && pl.kind != "ramp") continue;
 				double cx = clampd(nc.my_x, pl.min_x, pl.max_x);
@@ -153,6 +219,7 @@ class StwTracker {
 				out_list.insert_last(rt);
 			}
 			for (uint i = 0; i < nc.map.portals.length(); i++) {
+				if (!all_static && cat != TRK_CAT_PASSAGES) break;
 				MapPortal@ prt = nc.map.portals[i];
 				double px = 0.5 * (prt.min_x + prt.max_x);
 				double py = 0.5 * (prt.min_y + prt.max_y);
@@ -168,6 +235,7 @@ class StwTracker {
 				out_list.insert_last(rt);
 			}
 			for (uint i = 0; i < nc.map.waters.length(); i++) {
+				if (!all_static && cat != TRK_CAT_WATER) break;
 				MapWater@ lw = nc.map.waters[i];
 				double cx = clampd(nc.my_x, lw.min_x, lw.max_x);
 				double cy = clampd(nc.my_y, lw.min_y, lw.max_y);
@@ -177,12 +245,13 @@ class StwTracker {
 				TrackerTarget rt;
 				rt.stable_id = "wat:" + i;
 				rt.category = TRK_CAT_OBJECTS;
-				rt.label = lw.label + " water";
+				rt.label = lw.label + (lw.depth == "deep" ? ", deep water" : ", shallow water");
 				rt.x = cx; rt.y = cy; rt.z = cz;
 				rt.dist = d;
 				out_list.insert_last(rt);
 			}
 			for (uint i = 0; i < nc.map.emitters.length(); i++) {
+				if (!all_static) break;
 				MapEmitter@ em = nc.map.emitters[i];
 				double d = get_3d_distance(nc.my_x, nc.my_y, nc.my_z, em.x, em.y, em.z);
 				if (d > max_range) continue;
@@ -230,7 +299,6 @@ class StwTracker {
 		if (list.length() == 0) {
 			say(cname + ", none nearby.", true);
 		} else {
-			focused_id = list[0].stable_id;
 			say(cname + ", " + list.length() + ".", true);
 		}
 	}
@@ -256,14 +324,17 @@ class StwTracker {
 		}
 		TrackerTarget@ rt = list[uint(idx)];
 		focused_id = rt.stable_id;
-		g_audio.play_world_sfx("self", "ui/track_ping.ogg", rt.x, rt.y, rt.z, 0.75f, false);
-		string desc = describe_target(rt.label, double(nc.my_facing), nc.my_x, nc.my_y, nc.my_z, rt.x, rt.y, rt.z);
+		listen_to_target(nc, rt);
+		string desc = target_line(nc, rt);
 		say(desc + " " + (idx + 1) + " of " + list.length() + ".", true);
 	}
 
 	void start_tracking(NetClient@ nc) {
 		TrackerTarget@ rt = null;
-		if (focused_id.length() > 0) @rt = find_by_id(nc, focused_id, TRACKER_MAX_DIST);
+		if (focused_id.length() > 0) {
+			@rt = find_by_id(nc, focused_id, TRACKER_MAX_DIST);
+			if (@rt == null) { focused_id = ""; say("That target is no longer nearby.", true); return; }
+		}
 		if (@rt == null) {
 			TrackerTarget@[] list = collect(nc, cur_category, TRACKER_MAX_DIST);
 			if (list.length() > 0) @rt = list[0];
@@ -313,7 +384,52 @@ class StwTracker {
 		return landmark;
 	}
 
+	// Plan a single straight stretch. The player chooses when to walk and
+	// when to request a fresh route, even while a target is moving.
+	void face_path(NetClient@ nc) {
+		@turn_point = null;
+		TrackerTarget@ rt = selected(nc);
+		if (@rt == null || !nc.map_loaded || !nc.snap_received) { say("Select a target first.", true); return; }
+		if (nc.dive_seconds > 0) { say("Surface before planning a walk.", true); return; }
+		if (abs(rt.z - nc.my_z) > 1.05) {
+			say((rt.z > nc.my_z ? "Above you." : "Below you.") + nc.profile.key_hint(" Find stairs or a ramp using {landmarks}."), true);
+			return;
+		}
+		int sx = round_coord(nc.my_x), sy = round_coord(nc.my_y);
+		int gx = round_coord(rt.x), gy = round_coord(rt.y);
+		if (sx == gx && sy == gy) { say(rt.label + ", here.", true); return; }
+		int[] path;
+		local_walking_path(nc.map, sx, sy, nc.my_z, gx, gy, path);
+		if (path.length() == 0) {
+			say(nc.profile.key_hint("No closer walking route here. Shift {sonar} checks the four sides."), true);
+			return;
+		}
+		int width = nc.map.width + 1;
+		int start = sy * width + sx;
+		int delta = path[path.length() - 1] - start;
+		int end = start, steps = 0;
+		for (int i = int(path.length()) - 1; i >= 0; i--) {
+			if (path[uint(i)] - end != delta) break;
+			end = path[uint(i)];
+			steps++;
+		}
+		if (active_id == "") set_target(nc, rt);
+		TrackerTarget corner;
+		corner.label = "Next stop";
+		corner.x = end % width; corner.y = end / width; corner.z = nc.my_z;
+		bool last = corner.x == gx && corner.y == gy;
+		if (!last) @turn_point = corner;
+		nc.my_facing = round_deg(bearing_to(sx, sy, corner.x, corner.y));
+		nc.smooth_facing = double(nc.my_facing);
+		nc.send_input(0, nc.my_facing);
+		ping_interval_ms = 0;
+		string line = compass_name(nc.my_facing) + ", " + distance_words(steps) + (last ? " to " : " toward ") + rt.label + ".";
+		if (!last) line += nc.profile.key_hint(" Ask again there with Shift {face}.");
+		say(line, true);
+	}
+
 	void face(NetClient@ nc) {
+		@turn_point = null;
 		TrackerTarget@ rt = selected(nc);
 		if (@rt == null) { say(nc.profile.key_hint("Select a landmark with {landmarks} or a nearby player with {target}."), true); return; }
 		if (get_2d_distance(nc.my_x, nc.my_y, rt.x, rt.y) < 0.1) {
@@ -324,7 +440,7 @@ class StwTracker {
 		nc.smooth_facing = double(nc.my_facing);
 		nc.send_input(0, nc.my_facing);
 		bool blocked = nc.map_loaded && nc.map.segment_occluded(nc.my_x, nc.my_y, nc.my_z + 1, rt.x, rt.y, rt.z + 1);
-		say(rt.label + ", " + compass_name(nc.my_facing) + ", " + distance_words(rt.dist) + (blocked ? ". Wall in the way." : "."), true);
+		say(rt.label + ", " + compass_name(nc.my_facing) + ", " + distance_words(walking_steps(nc, rt)) + (blocked ? ". Wall in the way." : "."), true);
 	}
 
 	// Optional steering for an audible offline rival. Use the same positions
@@ -387,6 +503,7 @@ class StwTracker {
 	}
 
 	void next_stop(NetClient@ nc) {
+		@turn_point = null;
 		TrailStop@ pt = trail[leg];
 		landmark.x = pt.x; landmark.y = pt.y; landmark.z = pt.z;
 		landmark.label = pt.label;
@@ -409,14 +526,15 @@ class StwTracker {
 		say("Stopped tracking " + old_lbl + ".", true);
 	}
 
-	void read_tracked(NetClient@ nc) {
+	void read_tracked(NetClient@ nc, bool detail = false) {
 		TrackerTarget@ rt = selected(nc);
 		if (@rt == null) {
 			g_audio.play_ui_cue("error.ogg", 0.6f);
 			say(nc.profile.key_hint("No target selected. Use {trk_next} and {trk_prev} to browse targets."), true);
 			return;
 		}
-		say(describe_target(rt.label, double(nc.my_facing), nc.my_x, nc.my_y, nc.my_z, rt.x, rt.y, rt.z), true);
+		if (detail) listen_to_target(nc, rt);
+		say((@turn_point == null ? "" : target_line(nc, turn_point) + " ") + target_line(nc, rt, detail), true);
 	}
 
 	void tick(NetClient@ nc) {
@@ -433,7 +551,7 @@ class StwTracker {
 				}
 			}
 		}
-		if (active_id.length() == 0) return;
+		if (active_id.length() == 0 || nc.dive_seconds > 0) return;
 		if (active_map_slug != nc.current_map_slug) { reset(); return; }
 		if (!nc.snap_received) return;
 		if (ping_interval_ms > 0 && refresh_timer.elapsed < 45) return;
@@ -457,20 +575,33 @@ class StwTracker {
 			}
 			return;
 		}
-		if (!guiding && trail.length() == 0 && rt.dist <= 1.6 && !arrived_announced) {
+		if (!guiding && trail.length() == 0 && rt.dist <= 1.6 && !arrived_announced &&
+			(!nc.map_loaded || !nc.map.segment_occluded(nc.my_x, nc.my_y, nc.my_z + 1, rt.x, rt.y, rt.z + 1))) {
+			if (nc.profile.arrival_speech && rt.category != TRK_CAT_PLAYERS && rt.category != TRK_CAT_ANIMALS)
+				say(rt.label + " within reach.", false);
 			arrived_announced = true;
 			g_audio.play_ui_cue("ui/track_arrived.ogg", 0.75f);
 		} else if (rt.dist > 3.0) {
 			arrived_announced = false;
+		}
+		if (@turn_point != null) {
+			turn_point.dist = get_2d_distance(nc.my_x, nc.my_y, turn_point.x, turn_point.y);
+			if (turn_point.dist < 0.6 || abs(nc.my_z - turn_point.z) > 1.05 || rt.dist < 0.75) {
+				if (turn_point.dist < 0.6 && rt.dist > 1.6) {
+					g_audio.play_ui_cue("ui/mark.ogg", 0.7f);
+					if (nc.profile.arrival_speech) say(nc.profile.key_hint("Next stop. Shift {face} for directions."), true);
+				}
+				@turn_point = null;
+			} else @rt = turn_point;
 		}
 		if (ping_timer.elapsed >= ping_interval_ms) {
 			ping_timer.restart();
 			// Project distant fixed landmarks onto an audible sphere. Real
 			// players and animals always ping at their actual location.
 			double k = @landmark != null && rt.dist > 12 ? 12.0 / rt.dist : 1.0;
-			g_audio.play_world_sfx("self", "ui/track_ping.ogg", nc.my_x + k * (rt.x - nc.my_x),
+			if (nc.profile.tracker_tone != 2) g_audio.play_world_sfx("self", focus_cue(rt, nc.profile.tracker_tone == 1), nc.my_x + k * (rt.x - nc.my_x),
 				nc.my_y + k * (rt.y - nc.my_y), nc.my_z + k * (rt.z - nc.my_z), 0.8f, true);
-			ping_interval_ms = rt.dist <= 4.0 ? 360 : (rt.dist <= 12.0 ? 640 : 1050);
+			ping_interval_ms = rt.dist <= 4.0 ? 420 : (rt.dist <= 12.0 ? 640 : 1050);
 		}
 	}
 }

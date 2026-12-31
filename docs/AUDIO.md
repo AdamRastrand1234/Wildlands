@@ -8,10 +8,18 @@ The 33 banks contain **7,985 recordings** and **four small metadata files**. The
 
 - Start **Learn Game Sounds** from the main menu or pause screen and select the library. You can also open it in **Settings**. Search part of a filename, use the arrows to browse results and press **Enter** to preview a recording. Results are paged in groups of 60. The menu music fades out during previews.
 - **Settings** lets you select the sound pack, the built-in cues and several menu music choices including silence. The library remains searchable even with built-in gameplay sounds selected.
-- Gameplay uses cue names. `client/includes/sound_library.nvgt` maps 184 cues to available recordings. Variants rotate for steps, weather, animals and actions. Missing cues fall back individually to the built-in library. Extra recordings are available for preview without being triggered during play.
+- Gameplay uses cue names. `client/includes/sound_library.nvgt` maps 223 cues to available recordings. Variants rotate for steps, weather, animals and actions. Missing cues fall back individually to the built-in library. Extra recordings are available for preview without being triggered during play.
 - The server sends a cue identifier and position. Only the local client resolves it to a recording. A remote map cannot name an arbitrary entry in a bank.
 
 The cast net, resting and standing, hand tools, gestures, survey and cursor all have dedicated cues. Cooking over a fire distinguishes boiling from grilling. Reeds, herbs, wood, shells, fruit and stone have different gathering sounds. A walking guide whistles from their actual position when they wait. A built fire stops looping when it goes out and begins again when relit. Adding fuel to a burning fire leaves its loop running.
+
+## Footsteps, tracking and alerts
+
+With the bundled server, a personal step plays after a successful move. Holding a direction against a wall produces a bump without footsteps. The older walking timer is used when connected to an older server. Wild animals also make positional footsteps as they move.
+
+In **Shift+F6**, choose a shared tracking sound, distinct sounds by target type or no repeated ping. Focus sounds preview positions while browsing the nearby list. You can use spoken surfaces, arrival announcements, step warnings and status sounds independently. The selected voice describes targets by relative direction, clock position or compass bearing.
+
+During a dive, regular tracking and beacon pings pause and rain and nearby ambient sources become quieter. The diving click comes from the current shell bearing. The direction is spoken as well. **Shift+Tab** repeats the remaining air and heading. A cue and spoken warning mark four seconds left.
 
 ## Mix and direction
 

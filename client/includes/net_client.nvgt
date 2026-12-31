@@ -2,6 +2,7 @@
 
 #include "ui_forms.nvgt"
 #include "offline.nvgt"
+#include "travel_alerts.nvgt"
 #include "../../common/items.nvgt"
 
 // Use the application's active connection and login keepalive in every
@@ -232,6 +233,16 @@ class NetClient {
 	uint expedition_seq = 0;
 	bool expeditions = false;
 	bool field_actions = false;
+	bool trail_server = false;
+	string step_surface;
+	uint confirmed_steps = 0;
+	uint previous_input = 0;
+	int daylight_second = -1;
+	int dive_seconds = 0, dive_bearing = -1;
+	string last_edge;
+	bool winded = false;
+	int pack_category = 0, guide_category = 0;
+	string pack_focus, guide_focus;
 	bool resting = false;
 	string[] chat_history, ooc_history;
 	string[] account_blocks;
@@ -341,6 +352,16 @@ class NetClient {
 		chat_history.resize(0); ooc_history.resize(0); account_blocks.resize(0);
 		expeditions = false;
 		field_actions = false;
+		trail_server = false;
+		confirmed_steps = 0;
+		previous_input = 0;
+		daylight_second = -1;
+		dive_seconds = 0; dive_bearing = -1;
+		last_edge = "";
+		winded = false;
+		pack_category = 0; guide_category = 0;
+		pack_focus = ""; guide_focus = "";
+		step_surface = "";
 		resting = false;
 		journal = 0; coins = 0; fish_caught = 0; pk_wins = 0; favours = 0; expedition_seq = 0;
 		map_builder_active = false;
@@ -510,7 +531,13 @@ class NetClient {
 		if (peer_id == 0 || state != CONN_READY) return;
 		string msg = "INPUT|" + mask + "|" + wrap_deg(facing);
 		if (@offline != null) offline.send(CH_INPUT, msg);
-		else if (@net != null) net.send(peer_id, msg, CH_INPUT, false);
+		else if (@net != null) {
+			// A missed release must not leave the player walking through a menu.
+			bool changed = mask != previous_input;
+			net.send(peer_id, msg, CH_INPUT, changed);
+			if (changed) net.flush();
+		}
+		previous_input = mask;
 	}
 
 	bool ensure_auth_connection(uint timeout_ms = 5000) {
@@ -648,7 +675,7 @@ class NetClient {
 			if (ev.type == event_connect) {
 				if (state == CONN_CONNECTING) {
 					state = CONN_WAIT_WELCOME;
-					send_control(pkt_3("HELLO", "" + PROTO_VERSION, GAME_VERSION));
+					send_control(client_hello());
 				}
 			} else if (ev.type == event_disconnect || ev.type == event_disconnect_timeout) {
 				if (disconnect_reason.length() == 0) {
@@ -692,6 +719,19 @@ class NetClient {
 				add_buffer(buf_ch, txt);
 				if (!buffer_is_muted(buf_ch)) say(txt, intr);
 			}
+			return;
+		}
+
+		if (ch == CH_AUDIO && op == "STEP" && trail_server) {
+			if (field(p, 1, "") != current_map_slug || !map_loaded) return;
+			string material = field(p, 2, "");
+			if (material == "") return;
+			confirmed_steps++;
+			g_audio.play_local_footstep(material);
+			if (field(p, 3, "") == "stairs") material += " stairs";
+			if (@profile != null && profile.speak_surfaces && material != step_surface)
+				say(material + ".", false);
+			step_surface = material;
 			return;
 		}
 
@@ -750,7 +790,7 @@ class NetClient {
 
 			add_buffer(buf_ch, formatted);
 			if (!buffer_is_muted(buf_ch)) {
-				g_audio.play_ui_cue(cue, 0.75f);
+				if (@profile == null || profile.chat_sounds) g_audio.play_ui_cue(cue, 0.75f);
 				say(formatted, false);
 			}
 			return;
@@ -795,6 +835,7 @@ class NetClient {
 			guests_allowed = field(p, 4, "0") == "1";
 			expeditions = field(p, 5, "") == "expeditions";
 			field_actions = field(p, 6, "") == "field";
+			trail_server = field(p, 7, "") == "trail";
 			state = CONN_WAIT_AUTH;
 			return;
 		}
@@ -884,6 +925,8 @@ class NetClient {
 			map_loaded = false;
 			last_snap_tick = 0;
 			snap_received = false;
+			step_surface = "";
+			dive_seconds = 0; dive_bearing = -1; last_edge = "";
 			return;
 		}
 		if (op == "MAP_HDR") {
@@ -1403,8 +1446,12 @@ class NetClient {
 	void handle_snapshot(string[]@ p) {
 		uint64 tick = uint64(parse_int(field(p, 1, "0")));
 		if (tick < last_snap_tick) return;
+		if (trail_server && p.length() > 19 && wire_unescape(p[19]) != current_map_slug) return;
 		last_snap_tick = tick;
 
+		bool had_state = snap_received;
+		double old_x = my_x, old_y = my_y;
+		int[] before = {my_hp, my_hunger, my_thirst, my_stamina, my_warmth};
 		my_x = safe_double(field(p, 2, "60"), 0.0, 5000.0, my_x);
 		my_y = safe_double(field(p, 3, "60"), 0.0, 5000.0, my_y);
 		my_z = safe_double(field(p, 4, "0"), -100.0, 500.0, my_z);
@@ -1424,6 +1471,14 @@ class NetClient {
 		cur_zone = wire_unescape(field(p, 13, "Wilderness"));
 		my_fractured = field(p, 14, "0") == "1";
 
+		daylight_second = safe_int(field(p, 16, "-1"), -1, 1199, -1);
+		dive_seconds = safe_int(field(p, 17, "0"), 0, 18, 0);
+		dive_bearing = safe_int(field(p, 18, "-1"), -1, 359, -1);
+		if (had_state && @profile != null && !map_builder_active) {
+			if (profile.warn_needs) check_needs(this, before);
+			if (profile.edge_watch && map_loaded && (old_x != my_x || old_y != my_y))
+				watch_footing(this, my_x - old_x, my_y - old_y);
+		}
 		string raw_ents = field(p, 15, "-");
 		if (raw_ents != "-" && raw_ents.length() > 0) {
 			string[]@ rows = split_keep_empty(raw_ents, ";");
@@ -1472,7 +1527,7 @@ class NetClient {
 		string rev = "none";
 		bool under_roof = false;
 		if (map_loaded) {
-			amb = map.ambience_at(my_x, my_y, my_z);
+			amb = dive_seconds > 0 ? "water/below.ogg" : map.ambience_at(my_x, my_y, my_z);
 			rev = map.reverb_at(my_x, my_y, my_z);
 			double sz;
 			string ss;
@@ -1484,8 +1539,8 @@ class NetClient {
 	}
 
 	void tick_periodic_cues() {
-		if (!snap_received || g_audio_silent) return;
-		if (vital_cue_timer.elapsed >= 4500) {
+		if (!snap_received || g_audio_silent || dive_seconds > 0) return;
+		if (!trail_server && vital_cue_timer.elapsed >= 4500) {
 			vital_cue_timer.restart();
 			if (my_hp <= 25 && my_hp > 0) {
 				g_audio.play_ui_cue("survival/heartbeat.ogg", 0.7f);
@@ -1514,6 +1569,19 @@ class NetClient {
 				}
 			}
 		}
+	}
+
+	bool at_lit_fire() {
+		if (!map_loaded) return false;
+		for (uint i = 0; i < map.emitters.length(); i++) {
+			MapEmitter@ e = map.emitters[i];
+			if (e.sound_file.find("campfire") >= 0 && get_3d_distance(my_x, my_y, my_z, e.x, e.y, e.z) <= 4.5) return true;
+		}
+		for (uint i = 0; i < objs.length(); i++) {
+			ClientObj@ o = objs[i];
+			if (o.type == "campfire" && o.burning && get_3d_distance(my_x, my_y, my_z, o.x, o.y, o.z) <= 4.5) return true;
+		}
+		return false;
 	}
 
 	int count_inv(const string&in item_id) const {
